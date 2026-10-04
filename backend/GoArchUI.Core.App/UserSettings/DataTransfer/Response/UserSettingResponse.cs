@@ -5,7 +5,7 @@ namespace GoArchUI.Core.App.UserSettings.DataTransfer.Response;
 public record UserSettingResponse
 {
     public ThemeEnum Theme { get; init; }
-    public string Language { get; init; } = string.Empty;
+    public string Language { get; init; }
     public bool EmailNotifications { get; init; }
     public bool PublicProfile { get; init; }
 }
