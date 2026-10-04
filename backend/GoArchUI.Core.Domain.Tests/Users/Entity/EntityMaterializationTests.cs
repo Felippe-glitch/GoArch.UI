@@ -1,4 +1,9 @@
+using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
+using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.Users.Entity;
+using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSettings.Entity;
 
 namespace GoArchUI.Core.Domain.Tests.Users.Entity;
 
@@ -11,7 +16,7 @@ public class EntityMaterializationTests
 {
     [Theory]
     [InlineData(typeof(User))]
-    [InlineData(typeof(UserSettings))]
+    [InlineData(typeof(UserSetting))]
     [InlineData(typeof(UserIdentity))]
     [InlineData(typeof(UserSession))]
     [InlineData(typeof(EmailVerificationToken))]

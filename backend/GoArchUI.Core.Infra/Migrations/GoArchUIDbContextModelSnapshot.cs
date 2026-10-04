@@ -24,7 +24,7 @@ namespace GoArchUI.Core.Infra.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.EmailVerificationToken", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.EmailVerificationTokens.Entity.EmailVerificationToken", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -62,7 +62,7 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("email_verification_tokens", "public");
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.PasswordResetToken", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.PasswordResetTokens.Entity.PasswordResetToken", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -195,7 +195,7 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("users", "public");
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.UserIdentity", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.UserIdentities.Entity.UserIdentity", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -249,7 +249,7 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("user_identities", "public");
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.UserSession", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.UserSessions.Entity.UserSession", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
@@ -292,7 +292,7 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("user_sessions", "public");
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.UserSettings", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.UserSettings.Entity.UserSetting", b =>
                 {
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
@@ -335,7 +335,7 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("user_settings", "public");
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.EmailVerificationToken", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.EmailVerificationTokens.Entity.EmailVerificationToken", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
                         .WithMany("EmailVerificationTokens")
@@ -344,7 +344,7 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.PasswordResetToken", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.PasswordResetTokens.Entity.PasswordResetToken", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
                         .WithMany("PasswordResetTokens")
@@ -353,7 +353,7 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.UserIdentity", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.UserIdentities.Entity.UserIdentity", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
                         .WithMany("Identities")
@@ -362,7 +362,7 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.UserSession", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.UserSessions.Entity.UserSession", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
                         .WithMany("Sessions")
@@ -371,11 +371,11 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.UserSettings", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.UserSettings.Entity.UserSetting", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
                         .WithOne("Settings")
-                        .HasForeignKey("GoArchUI.Core.Domain.Users.Entity.UserSettings", "UserId")
+                        .HasForeignKey("GoArchUI.Core.Domain.UserSettings.Entity.UserSetting", "UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

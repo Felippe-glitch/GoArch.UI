@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 
 using GoArchUI.Core.CrossCutting.Pagination;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Entity;
-using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Repository.Filters;
 

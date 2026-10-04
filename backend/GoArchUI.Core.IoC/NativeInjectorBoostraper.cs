@@ -4,10 +4,14 @@ using Microsoft.Extensions.Hosting;
 using GoArchUI.Core.App.Common;
 using GoArchUI.Core.App.Users.Service;
 using GoArchUI.Core.App.Users.Service.Interface;
+using GoArchUI.Core.App.UserSettings.Service;
+using GoArchUI.Core.App.UserSettings.Service.Interface;
 using GoArchUI.Core.CrossCutting.Security;
 using GoArchUI.Core.Domain.Users.Interfaces.Service;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Service;
+using GoArchUI.Core.Domain.UserSettings.Interfaces.Service;
+using GoArchUI.Core.Domain.UserSettings.Service;
 using GoArchUI.Core.Infra.Common;
 using GoArchUI.Core.Infra.Users.Repository;
 using GoArchUI.Core.IoC.Config;
@@ -35,6 +39,7 @@ public static class NativeInjectorBoostraper
     public static IServiceCollection AddDomain(this IServiceCollection services)
     {
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IUserSettingService, UserSettingService>();
 
         return services;
     }
@@ -44,6 +49,7 @@ public static class NativeInjectorBoostraper
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
         services.AddScoped<IUserAppService, UserAppService>();
+        services.AddScoped<IUserSettingAppService, UserSettingAppService>();
 
         return services;
     }

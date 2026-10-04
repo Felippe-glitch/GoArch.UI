@@ -1,7 +1,13 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using GoArchUI.Core.CrossCutting.Exceptions;
+using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
+using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSettings.Entity;
 
 namespace GoArchUI.Core.Domain.Users.Entity;
 
@@ -26,7 +32,7 @@ public class User
     public virtual DateTime? LastLoginAt { get; protected set; }
     public virtual DateTime? DeletedAt { get; protected set; }
 
-    public virtual UserSettings Settings { get; protected set; }
+    public virtual UserSetting Settings { get; protected set; }
 
     public const int UsernameMaxLength = 50;
     public const int DisplayNameMaxLength = 100;
@@ -58,7 +64,7 @@ public class User
         Status = UserStatusEnum.Active;
         CreatedAt = DateTime.UtcNow;
         UpdatedAt = CreatedAt;
-        Settings = new UserSettings(Id);
+        Settings = new UserSetting(Id);
     }
 
     public static string NormalizeUsername(string username) => (username ?? string.Empty).Trim().ToLowerInvariant();

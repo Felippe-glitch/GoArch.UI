@@ -1,6 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 
+using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
+using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.Users.Entity;
+using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSettings.Entity;
 using GoArchUI.Core.Infra.Common.Converters;
 using GoArchUI.Core.Infra.Settings;
 
@@ -13,7 +18,7 @@ public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, Post
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
-    public DbSet<UserSettings> UserSettings => Set<UserSettings>();
+    public DbSet<UserSetting> UserSettings => Set<UserSetting>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

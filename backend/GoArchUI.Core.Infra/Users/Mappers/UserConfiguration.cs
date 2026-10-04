@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.Domain.UserSettings.Entity;
 using GoArchUI.Core.Infra.Common.Converters;
 
 namespace GoArchUI.Core.Infra.Users.Mappers;
@@ -93,7 +94,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.HasOne(u => u.Settings)
             .WithOne()
-            .HasForeignKey<UserSettings>(s => s.UserId)
+            .HasForeignKey<UserSetting>(s => s.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasMany(u => u.Identities)

@@ -1,4 +1,6 @@
 using GoArchUI.Core.CrossCutting.Exceptions;
+using GoArchUI.Core.Domain.UserIdentities.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
 

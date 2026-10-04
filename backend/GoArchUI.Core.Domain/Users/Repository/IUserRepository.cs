@@ -1,6 +1,6 @@
 using GoArchUI.Core.CrossCutting.Pagination;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Entity;
-using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Repository.Filters;
 
 namespace GoArchUI.Core.Domain.Users.Repository;

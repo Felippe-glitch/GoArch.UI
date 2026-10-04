@@ -21,8 +21,6 @@ public class UserProfile : IRegister
 
         config.NewConfig<ListUsersRequest, ListUsersFilter>();
 
-        config.NewConfig<UserSettings, UserSettingsResponse>();
-
         config.NewConfig<User, UserResponse>();
 
         config.NewConfig<PaginatedResult<User>, PaginatedResponse<UserResponse>>()
