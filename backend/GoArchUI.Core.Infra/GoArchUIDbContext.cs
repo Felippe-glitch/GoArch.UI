@@ -1,0 +1,36 @@
+using Microsoft.EntityFrameworkCore;
+
+using GoArchUI.Core.Domain.Users.Entity;
+using GoArchUI.Core.Infra.Common.Converters;
+using GoArchUI.Core.Infra.Settings;
+
+namespace GoArchUI.Core.Infra;
+
+public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, PostgreSqlSettings? settings = null) : DbContext(options)
+{
+    public DbSet<User> Users => Set<User>();
+    public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
+    public DbSet<UserSession> UserSessions => Set<UserSession>();
+    public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+    public DbSet<UserSettings> UserSettings => Set<UserSettings>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<DateTime>()
+            .HaveConversion<UtcDateTimeConverter>()
+            .HaveColumnType(UtcDateTimeConverter.ColumnType);
+
+        configurationBuilder.Properties<DateTime?>()
+            .HaveConversion<UtcDateTimeConverter>()
+            .HaveColumnType(UtcDateTimeConverter.ColumnType);
+    }
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        if (!string.IsNullOrWhiteSpace(settings?.Schema))
+            modelBuilder.HasDefaultSchema(settings.Schema);
+
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(GoArchUIDbContext).Assembly);
+    }
+}

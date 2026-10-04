@@ -1,0 +1,146 @@
+name: goarchui-core
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: goarchui-core-api
+    ports:
+      - "5157:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+
+      # --- PostgreSQL (binds onto Databases:PostgreSql in appsettings) ---
+      # Host is the Postgres *service* name below — Docker's internal DNS
+      # resolves it to the container's IP on the "goarchui-core-net" network.
+      Databases__PostgreSql__Host: postgres
+      Databases__PostgreSql__Database: goarchui_core
+      Databases__PostgreSql__Username: postgres
+      Databases__PostgreSql__Password: "1234"
+      Databases__PostgreSql__SSLMode: Disable
+      Databases__PostgreSql__ChannelBinding: Disable
+      Databases__PostgreSql__Schema: public
+
+      # --- Redis ---
+      # Not consumed by the app yet (no IDistributedCache/StackExchange.Redis
+      # wiring in GoArchUI.Core.IoC as of this writing) — provided here so the
+      # container is reachable at Host=redis the moment that wiring is added.
+      ConnectionStrings__Redis: redis:6379
+
+      # --- Cassandra (binds onto Databases:Cassandra in appsettings) ---
+      # Index 0 overrides the 127.0.0.1 contact point from appsettings.Development.json.
+      Databases__Cassandra__ContactPoints__0: cassandra
+      Databases__Cassandra__Port: 9042
+      Databases__Cassandra__LocalDatacenter: datacenter1
+      Databases__Cassandra__Keyspace: goarch
+      Databases__Cassandra__Username: goarch
+      Databases__Cassandra__Password: "1234"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cassandra-init:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks:
+      - goarchui-core-net
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: goarchui-core-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: goarchui_core
+    ports:
+      - "5432:5432"
+    volumes:
+      - goarchui-core-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d goarchui_core"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - goarchui-core-net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: goarchui-core-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - goarchui-core-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - goarchui-core-net
+    restart: unless-stopped
+
+  cassandra:
+    image: cassandra:5.0
+    container_name: goarchui-core-cassandra
+    # The official image ships with auth disabled (AllowAllAuthenticator). Switch it to
+    # PasswordAuthenticator before handing off to the stock entrypoint, so the
+    # goarch/1234 credentials the API sends are actually checked.
+    command: >
+      bash -c "sed -i 's/AllowAllAuthenticator/PasswordAuthenticator/' /etc/cassandra/cassandra.yaml
+      && exec docker-entrypoint.sh cassandra -f"
+    environment:
+      CASSANDRA_CLUSTER_NAME: goarchui-core
+      CASSANDRA_DC: datacenter1
+      CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch
+      # Cassandra sizes its heap off host RAM by default; cap it for local dev.
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 128M
+    ports:
+      - "9042:9042"
+    volumes:
+      - goarchui-core-cassandra-data:/var/lib/cassandra
+    healthcheck:
+      # The built-in cassandra/cassandra superuser only exists once auth has bootstrapped.
+      test: ["CMD-SHELL", "cqlsh -u cassandra -p cassandra -e 'DESCRIBE KEYSPACES' > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    networks:
+      - goarchui-core-net
+    restart: unless-stopped
+
+  # One-shot: creates the application role. The keyspace itself is created by the API
+  # on first connect (DatabaseConfig.AddCassandra).
+  cassandra-init:
+    image: cassandra:5.0
+    container_name: goarchui-core-cassandra-init
+    entrypoint:
+      - cqlsh
+      - cassandra
+      - -u
+      - cassandra
+      - -p
+      - cassandra
+      - -e
+      - CREATE ROLE IF NOT EXISTS goarch WITH PASSWORD = '1234' AND LOGIN = true;
+    depends_on:
+      cassandra:
+        condition: service_healthy
+    networks:
+      - goarchui-core-net
+    restart: "no"
+
+networks:
+  goarchui-core-net:
+    driver: bridge
+
+volumes:
+  goarchui-core-postgres-data:
+  goarchui-core-redis-data:
+  goarchui-core-cassandra-data:

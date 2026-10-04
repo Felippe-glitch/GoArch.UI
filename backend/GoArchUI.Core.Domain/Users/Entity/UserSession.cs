@@ -1,0 +1,49 @@
+using System.Net;
+
+namespace GoArchUI.Core.Domain.Users.Entity;
+
+/// <summary>A refresh-token session. Only the token's hash is stored, never the token itself.</summary>
+public class UserSession
+{
+    public const int RefreshTokenHashMaxLength = 255;
+
+    public virtual Guid Id { get; protected set; }
+    public virtual Guid UserId { get; protected set; }
+    public virtual string RefreshTokenHash { get; protected set; }
+    public virtual IPAddress IpAddress { get; protected set; }
+    public virtual string UserAgent { get; protected set; }
+    public virtual DateTime CreatedAt { get; protected set; }
+    public virtual DateTime ExpiresAt { get; protected set; }
+    public virtual DateTime? RevokedAt { get; protected set; }
+
+    protected UserSession() { }
+
+    internal UserSession(Guid userId, string refreshTokenHash, DateTime expiresAt, IPAddress ipAddress, string userAgent)
+    {
+        if (string.IsNullOrWhiteSpace(refreshTokenHash) || refreshTokenHash.Length > RefreshTokenHashMaxLength)
+            throw new ArgumentException("Invalid refresh token hash.");
+
+        Id = Guid.CreateVersion7();
+        UserId = userId;
+        RefreshTokenHash = refreshTokenHash;
+        IpAddress = ipAddress;
+        UserAgent = userAgent;
+        CreatedAt = DateTime.UtcNow;
+
+        if (expiresAt <= CreatedAt)
+            throw new ArgumentException("Session expiration must be in the future.");
+
+        ExpiresAt = expiresAt;
+    }
+
+    public virtual bool IsRevoked => RevokedAt is not null;
+
+    public virtual bool IsActive(DateTime utcNow) => !IsRevoked && ExpiresAt > utcNow;
+
+    public virtual void Revoke()
+    {
+        if (IsRevoked) return;
+
+        RevokedAt = DateTime.UtcNow;
+    }
+}

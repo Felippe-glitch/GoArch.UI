@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Title>GoArchUI.Api</Title>
+    <!-- <Version> comes from backend/Directory.Build.props — do not declare it here. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InterceptorsNamespaces>$(InterceptorsNamespaces);Microsoft.AspNetCore.OpenApi.Generated</InterceptorsNamespaces>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <UserSecretsId>ea4e1081-7b78-4acb-bc57-1116ff1e6aac</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Referenced directly in the API so the OpenAPI XML-comments source generator
+         runs on this compilation (analyzer assets don't flow through ProjectReference). -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.10" />
+    <!-- Overrides the transitive 2.0.0 (CVE-2026-49451 / GHSA-v5pm-xwqc-g5wc). Fixed in 2.7.5+. -->
+    <PackageReference Include="Microsoft.OpenApi" Version="2.7.5" />
+    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
+    <!-- Design-time only: the EF Core CLI requires the *startup* project to reference this
+         package to run `dotnet ef migrations add`/`database update` (GoArchUIDbContext itself
+         lives in Infra, which Api never references at runtime — see GoArchUIDbContextFactory). -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\GoArchUI.Core.Domain\GoArchUI.Core.Domain.csproj" />
+    <ProjectReference Include="..\GoArchUI.Core.App\GoArchUI.Core.App.csproj" />
+    <ProjectReference Include="..\GoArchUI.Core.IoC\GoArchUI.Core.IoC.csproj" />
+  </ItemGroup>
+
+</Project>

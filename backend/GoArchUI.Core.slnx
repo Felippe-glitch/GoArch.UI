@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/GoArchUI.Core.CrossCutting/">
+    <Project Path="GoArchUI.Core.CrossCutting/GoArchUI.CrossCutting.csproj" />
+  </Folder>
+  <Folder Name="/GoArchUI.Core.Domain.Tests/">
+    <Project Path="GoArchUI.Core.Domain.Tests/GoArchUI.Core.Domain.Tests.csproj" />
+  </Folder>
+  <Project Path="GoArchUI.Core.Api/GoArchUI.Core.Api.csproj" />
+  <Project Path="GoArchUI.Core.App/GoArchUI.Core.App.csproj" />
+  <Project Path="GoArchUI.Core.Domain/GoArchUI.Core.Domain.csproj" />
+  <Project Path="GoArchUI.Core.Infra/GoArchUI.Core.Infra.csproj" />
+  <Project Path="GoArchUI.Core.IoC/GoArchUI.Core.IoC.csproj" />
+</Solution>

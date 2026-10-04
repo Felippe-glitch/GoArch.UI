@@ -1,0 +1,124 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+using GoArchUI.Core.Domain.Users.Entity;
+using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.Infra.Common.Converters;
+
+namespace GoArchUI.Core.Infra.Users.Mappers;
+
+public class UserConfiguration : IEntityTypeConfiguration<User>
+{
+    public void Configure(EntityTypeBuilder<User> builder)
+    {
+        builder.ToTable("users");
+
+        builder.HasKey(u => u.Id);
+
+        builder.Property(u => u.Id)
+            .HasColumnName("id")
+            .ValueGeneratedNever();
+
+        builder.Property(u => u.Username)
+            .HasColumnName("username")
+            .HasMaxLength(User.UsernameMaxLength)
+            .IsRequired();
+
+        builder.Property(u => u.DisplayName)
+            .HasColumnName("display_name")
+            .HasMaxLength(User.DisplayNameMaxLength)
+            .IsRequired();
+
+        builder.Property(u => u.Email)
+            .HasColumnName("email")
+            .HasMaxLength(User.EmailMaxLength)
+            .IsRequired();
+
+        builder.Property(u => u.PasswordHash)
+            .HasColumnName("password_hash")
+            .HasMaxLength(User.PasswordHashMaxLength);
+
+        builder.Property(u => u.EmailVerified)
+            .HasColumnName("email_verified")
+            .HasDefaultValue(false)
+            .ValueGeneratedNever();
+
+        builder.Property(u => u.AvatarUrl)
+            .HasColumnName("avatar_url");
+
+        builder.Property(u => u.Bio)
+            .HasColumnName("bio");
+
+        builder.Property(u => u.WebsiteUrl)
+            .HasColumnName("website_url");
+
+        builder.Property(u => u.GithubUrl)
+            .HasColumnName("github_url");
+
+        builder.Property(u => u.LinkedinUrl)
+            .HasColumnName("linkedin_url");
+
+        builder.Property(u => u.Status)
+            .HasColumnName("status")
+            .HasConversion<UpperCaseEnumConverter<UserStatus>>()
+            .HasMaxLength(20)
+            .HasDefaultValue(UserStatus.Active)
+            .ValueGeneratedNever();
+
+        builder.Property(u => u.Role)
+            .HasColumnName("role")
+            .HasConversion<UpperCaseEnumConverter<UserRole>>()
+            .HasMaxLength(30)
+            .HasDefaultValue(UserRole.User)
+            .ValueGeneratedNever();
+
+        builder.Property(u => u.CreatedAt)
+            .HasColumnName("created_at")
+            .IsRequired();
+
+        builder.Property(u => u.UpdatedAt)
+            .HasColumnName("updated_at")
+            .IsRequired();
+
+        builder.Property(u => u.LastLoginAt)
+            .HasColumnName("last_login_at");
+
+        builder.Property(u => u.DeletedAt)
+            .HasColumnName("deleted_at");
+
+        builder.Ignore(u => u.IsActive);
+
+        builder.HasIndex(u => u.Username).IsUnique();
+        builder.HasIndex(u => u.Email).IsUnique();
+
+        builder.HasOne(u => u.Settings)
+            .WithOne()
+            .HasForeignKey<UserSettings>(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(u => u.Identities)
+            .WithOne()
+            .HasForeignKey(i => i.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(u => u.Sessions)
+            .WithOne()
+            .HasForeignKey(s => s.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(u => u.EmailVerificationTokens)
+            .WithOne()
+            .HasForeignKey(t => t.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasMany(u => u.PasswordResetTokens)
+            .WithOne()
+            .HasForeignKey(t => t.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Navigation(u => u.Identities).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(u => u.Sessions).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(u => u.EmailVerificationTokens).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(u => u.PasswordResetTokens).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+}

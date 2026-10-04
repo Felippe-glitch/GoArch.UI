@@ -1,0 +1,56 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using GoArchUI.Core.App.Common;
+using GoArchUI.Core.CrossCutting.Security;
+using GoArchUI.Core.Domain.Users.Interfaces.Service;
+using GoArchUI.Core.Domain.Users.Repository;
+using GoArchUI.Core.Domain.Users.Service;
+using GoArchUI.Core.Infra.Common;
+using GoArchUI.Core.Infra.Users.Repository;
+using GoArchUI.Core.IoC.Config;
+using GoArchUI.Core.IoC.Config.Auth;
+using GoArchUI.Core.IoC.Config.Database;
+
+namespace GoArchUI.Core.IoC;
+
+ /// <summary>
+ /// Composition root responsible for registering the application's services, per context, into the API.
+ /// </summary>
+public static class NativeInjectorBoostraper
+{
+    public static IServiceCollection AddCommonServices(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        return services
+                .AddCustomMapster()
+                .AddCustomCors(configuration)
+                .AddInfra(configuration, environment)
+                .AddApplication(configuration)
+                .AddJwtAuth(configuration)
+                .AddDomain();
+    }
+
+    public static IServiceCollection AddDomain(this IServiceCollection services)
+    {
+        services.AddScoped<IUserService, UserService>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddApplication(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
+
+        return services;
+    }
+
+    public static IServiceCollection AddInfra(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
+    {
+        services.AddPostgreSqlContext(configuration, environment);
+        services.AddCassandra(configuration);
+        services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
+
+        return services;
+    }
+}
