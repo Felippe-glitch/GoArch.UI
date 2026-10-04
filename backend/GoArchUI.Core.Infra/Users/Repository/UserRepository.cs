@@ -1,8 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 
 using GoArchUI.Core.CrossCutting.Pagination;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Entity;
-using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Repository.Filters;
 
@@ -24,7 +24,7 @@ public class UserRepository(GoArchUIDbContext context) : GenericRepository<User>
             .SingleOrDefaultAsync(u => u.Email == normalized, cancellationToken);
     }
 
-    public async Task<User?> GetByIdentityAsync(AuthProvider provider, string providerUserId, CancellationToken cancellationToken)
+    public async Task<User?> GetByIdentityAsync(AuthProviderEnum provider, string providerUserId, CancellationToken cancellationToken)
         => await _context.Users
             .Where(u => u.Identities.Any(i => i.Provider == provider && i.ProviderUserId == providerUserId))
             .SingleOrDefaultAsync(cancellationToken);
@@ -37,7 +37,7 @@ public class UserRepository(GoArchUIDbContext context) : GenericRepository<User>
         int page,
         int pageSize,
         string sortBy,
-        SortDirection sortDirection,
+        SortDirectionEnum sortDirection,
         CancellationToken cancellationToken)
     {
         IQueryable<User> query = _context.Users;

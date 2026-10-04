@@ -13,6 +13,7 @@ var configuration = builder.Configuration;
 
 builder.Host.ConfigureSerilog(configuration, builder.Environment);
 builder.Services.AddCommonServices(configuration, builder.Environment);
+builder.Services.AddForwardedHeaders(configuration);
 builder.Services.AddCustomRateLimiter(configuration);
 builder.Services.AddRequestHardening(configuration);
 
@@ -32,19 +33,22 @@ builder.Services
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter()));
 
-// builder.Services.AddCors(options =>
-// {
-//     options.AddPolicy("Local", policy =>
-//     {
-//         policy
-//             .AllowAnyOrigin()
-//             .AllowAnyHeader()
-//             .AllowAnyMethod();
-//     });
-// });
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("Local", policy =>
+    {
+        policy
+            .AllowAnyOrigin()
+            .AllowAnyHeader()
+            .AllowAnyMethod();
+    });
+});
 
 var app = builder.Build();
 
+// Must run first: it rewrites RemoteIpAddress/Scheme from X-Forwarded-*, so everything below
+// (request logs, rate limiter, sessions) sees the real client instead of the proxy.
+app.UseForwardedHeaders();
 app.UseSecurityHeaders(app.Environment);
 app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
@@ -61,7 +65,7 @@ if (app.Environment.IsDevelopment())
     app.UseApiDocumentation(configuration);
 }
 
-// app.UseCors("Local");
+app.UseCors("Local");
 app.UseRateLimiter();
 app.UseRequestTimeouts();
 app.UseAuthentication();

@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 using GoArchUI.Core.App.Common;
-using GoArchUI.Core.CrossCutting.Security;
 using GoArchUI.Core.Domain.Users.Command;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
@@ -41,15 +40,14 @@ public static class AdminSeeder
                 return;
             }
 
-            IPasswordHasher passwordHasher = services.GetRequiredService<IPasswordHasher>();
-
             User admin = await userService.Register(new RegisterUserCommand
             {
                 Username = username,
                 DisplayName = string.IsNullOrWhiteSpace(displayName) ? username : displayName,
                 Email = email,
-                PasswordHash = passwordHasher.Hash(password),
-                Role = UserRole.Admin,
+                // Plain text on purpose: UserService.Register hashes it.
+                Password = password,
+                Role = UserRoleEnum.Admin,
             }, cancellationToken);
 
             // The seed's email is trusted configuration, not user input awaiting confirmation.

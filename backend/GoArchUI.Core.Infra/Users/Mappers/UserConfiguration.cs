@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.Domain.UserSettings.Entity;
 using GoArchUI.Core.Infra.Common.Converters;
 
 namespace GoArchUI.Core.Infra.Users.Mappers;
@@ -60,16 +61,16 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.Status)
             .HasColumnName("status")
-            .HasConversion<UpperCaseEnumConverter<UserStatus>>()
+            .HasConversion<UpperCaseEnumConverter<UserStatusEnum>>()
             .HasMaxLength(20)
-            .HasDefaultValue(UserStatus.Active)
+            .HasDefaultValue(UserStatusEnum.Active)
             .ValueGeneratedNever();
 
         builder.Property(u => u.Role)
             .HasColumnName("role")
-            .HasConversion<UpperCaseEnumConverter<UserRole>>()
+            .HasConversion<UpperCaseEnumConverter<UserRoleEnum>>()
             .HasMaxLength(30)
-            .HasDefaultValue(UserRole.User)
+            .HasDefaultValue(UserRoleEnum.User)
             .ValueGeneratedNever();
 
         builder.Property(u => u.CreatedAt)
@@ -93,7 +94,7 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.HasOne(u => u.Settings)
             .WithOne()
-            .HasForeignKey<UserSettings>(s => s.UserId)
+            .HasForeignKey<UserSetting>(s => s.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
         builder.HasMany(u => u.Identities)
@@ -115,6 +116,9 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .WithOne()
             .HasForeignKey(t => t.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // 1:1 and tiny: always loaded with the user, so responses never come back with null settings.
+        builder.Navigation(u => u.Settings).AutoInclude();
 
         builder.Navigation(u => u.Identities).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(u => u.Sessions).UsePropertyAccessMode(PropertyAccessMode.Field);

@@ -6,10 +6,12 @@ namespace GoArchUI.Core.Domain.Users.Interfaces.Service;
 
 public interface IUserService
 {
-    Task<User> Register(RegisterUserCommand command, CancellationToken cancellationToken = default);
-    Task<User> GetByUsername(string username, CancellationToken cancellationToken = default);
-    Task<User> GetByEmail(string email, CancellationToken cancellationToken = default);
-    Task<User> Validate(Guid id, CancellationToken cancellationToken = default);
-    Task<User> ChangeStatus(Guid id, UserStatus status, Guid actorId, CancellationToken cancellationToken = default);
-    Task<bool> HasAny(CancellationToken cancellationToken = default);
+    Task<User> Register(RegisterUserCommand command, CancellationToken cancellationToken);
+    Task<User> GetByUsername(string username, CancellationToken cancellationToken);
+    Task<User> GetByEmail(string email, CancellationToken cancellationToken);
+    Task<User> Validate(Guid id, CancellationToken cancellationToken);
+    Task ChangeStatus(Guid id, UserStatusEnum status, Guid actorId, CancellationToken cancellationToken);
+    Task<User> Edit(Guid id, EditUserCommand command, CancellationToken cancellationToken);
+    Task ChangePassword(Guid id, ChangePasswordCommand command, CancellationToken cancellationToken);
+    Task<bool> HasAny(CancellationToken cancellationToken );
 }
