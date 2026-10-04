@@ -5,7 +5,6 @@ namespace GoArchUI.Core.Domain.Users.Entity;
 /// <summary>A refresh-token session. Only the token's hash is stored, never the token itself.</summary>
 public class UserSession
 {
-    public const int RefreshTokenHashMaxLength = 255;
 
     public virtual Guid Id { get; protected set; }
     public virtual Guid UserId { get; protected set; }
@@ -16,6 +15,8 @@ public class UserSession
     public virtual DateTime ExpiresAt { get; protected set; }
     public virtual DateTime? RevokedAt { get; protected set; }
 
+    public const int RefreshTokenHashMaxLength = 255;
+    
     protected UserSession() { }
 
     internal UserSession(Guid userId, string refreshTokenHash, DateTime expiresAt, IPAddress ipAddress, string userAgent)

@@ -25,7 +25,7 @@ public class UserIdentityConfiguration : IEntityTypeConfiguration<UserIdentity>
 
         builder.Property(i => i.Provider)
             .HasColumnName("provider")
-            .HasConversion<UpperCaseEnumConverter<AuthProvider>>()
+            .HasConversion<UpperCaseEnumConverter<AuthProviderEnum>>()
             .HasMaxLength(30)
             .IsRequired();
 

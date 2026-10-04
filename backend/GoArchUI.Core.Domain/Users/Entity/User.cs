@@ -1,20 +1,12 @@
 using System.Net;
-
+using System.Text.RegularExpressions;
+using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.Domain.Users.Enums;
 
 namespace GoArchUI.Core.Domain.Users.Entity;
 
 public class User
 {
-    public const int UsernameMaxLength = 50;
-    public const int DisplayNameMaxLength = 100;
-    public const int EmailMaxLength = 255;
-    public const int PasswordHashMaxLength = 255;
-
-    private readonly List<UserIdentity> _identities = [];
-    private readonly List<UserSession> _sessions = [];
-    private readonly List<EmailVerificationToken> _emailVerificationTokens = [];
-    private readonly List<PasswordResetToken> _passwordResetTokens = [];
 
     public virtual Guid Id { get; protected set; }
     public virtual string Username { get; protected set; }
@@ -27,28 +19,34 @@ public class User
     public virtual string WebsiteUrl { get; protected set; }
     public virtual string GithubUrl { get; protected set; }
     public virtual string LinkedinUrl { get; protected set; }
-    public virtual UserStatus Status { get; protected set; }
-    public virtual UserRole Role { get; protected set; }
+    public virtual UserStatusEnum Status { get; protected set; }
+    public virtual UserRoleEnum Role { get; protected set; }
     public virtual DateTime CreatedAt { get; protected set; }
     public virtual DateTime UpdatedAt { get; protected set; }
     public virtual DateTime? LastLoginAt { get; protected set; }
     public virtual DateTime? DeletedAt { get; protected set; }
 
     public virtual UserSettings Settings { get; protected set; }
+
+    public const int UsernameMaxLength = 50;
+    public const int DisplayNameMaxLength = 100;
+    public const int EmailMaxLength = 255;
+    public const int PasswordHashMaxLength = 255;
+
+    private readonly List<UserIdentity> _identities = [];
+    private readonly List<UserSession> _sessions = [];
+    private readonly List<EmailVerificationToken> _emailVerificationTokens = [];
+    private readonly List<PasswordResetToken> _passwordResetTokens = [];
     public virtual IReadOnlyCollection<UserIdentity> Identities => _identities.AsReadOnly();
     public virtual IReadOnlyCollection<UserSession> Sessions => _sessions.AsReadOnly();
     public virtual IReadOnlyCollection<EmailVerificationToken> EmailVerificationTokens => _emailVerificationTokens.AsReadOnly();
     public virtual IReadOnlyCollection<PasswordResetToken> PasswordResetTokens => _passwordResetTokens.AsReadOnly();
 
-    public virtual bool IsActive => Status == UserStatus.Active;
+    public virtual bool IsActive => Status == UserStatusEnum.Active;
 
     protected User() { }
 
-    /// <summary>
-    /// Creates an active user with default settings. <paramref name="passwordHash"/> arrives already
-    /// hashed, or <c>null</c> for accounts that only sign in through external providers.
-    /// </summary>
-    public User(string username, string displayName, string email, string passwordHash, UserRole role)
+    public User(string username, string displayName, string email, string passwordHash, UserRoleEnum role)
     {
         Id = Guid.CreateVersion7();
         SetUsername(username);
@@ -57,7 +55,7 @@ public class User
         if (passwordHash is not null)
             SetPasswordHash(passwordHash);
         SetRole(role);
-        Status = UserStatus.Active;
+        Status = UserStatusEnum.Active;
         CreatedAt = DateTime.UtcNow;
         UpdatedAt = CreatedAt;
         Settings = new UserSettings(Id);
@@ -67,6 +65,33 @@ public class User
 
     public static string NormalizeEmail(string email) => (email ?? string.Empty).Trim().ToLowerInvariant();
 
+    /// <summary>
+    /// Regular expression for validating usernames.
+    /// Rules:
+    /// - Only allows alphanumeric characters (a-z, A-Z, 0-9), hyphens (-), and underscores (_).
+    /// - Must start and end with an alphanumeric character.
+    /// - Cannot contain consecutive hyphens or underscores.
+    /// </summary>
+    private static readonly Regex UsernameRegex = new Regex(
+        @"^[a-zA-Z0-9]+([-_][a-zA-Z0-9]+)*$",
+        RegexOptions.Compiled
+    );
+
+    /// <summary>Unicode letters/digits; words separated by a single space, hyphen, apostrophe, dot or ". " (initials).</summary>
+    private static readonly Regex DisplayNameRegex = new Regex(
+        @"^[\p{L}\p{M}\p{N}]+((\. |[ '\-.])[\p{L}\p{M}\p{N}]+)*\.?$",
+        RegexOptions.Compiled
+    );
+
+    /// <summary>
+    /// Structural sanity check only (single @, no whitespace, dotted domain). Real validity
+    /// is proven by the email verification flow.
+    /// </summary>
+    private static readonly Regex EmailRegex = new Regex(
+        @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        RegexOptions.Compiled
+    );
+
     public virtual void SetUsername(string username)
     {
         string normalized = NormalizeUsername(username);
@@ -74,6 +99,8 @@ public class User
             throw new ArgumentException("Username cannot be empty.");
         if (normalized.Length > UsernameMaxLength)
             throw new ArgumentException($"Username cannot exceed {UsernameMaxLength} characters.");
+        if (!UsernameRegex.IsMatch(normalized))
+            throw new BusinessRuleException("Username can only contain alphanumeric characters separated by single hyphens or underscores, and cannot begin or end with one.");
 
         Username = normalized;
         Touch();
@@ -86,12 +113,13 @@ public class User
             throw new ArgumentException("Display name cannot be empty.");
         if (trimmed.Length > DisplayNameMaxLength)
             throw new ArgumentException($"Display name cannot exceed {DisplayNameMaxLength} characters.");
+        if (!DisplayNameRegex.IsMatch(trimmed))
+            throw new BusinessRuleException("Display name can only contain letters and digits separated by single spaces, hyphens, apostrophes or dots.");
 
         DisplayName = trimmed;
         Touch();
     }
 
-    /// <summary>Changing the email invalidates its previous verification.</summary>
     public virtual void SetEmail(string email)
     {
         string normalized = NormalizeEmail(email);
@@ -99,6 +127,8 @@ public class User
             throw new ArgumentException("Email cannot be empty.");
         if (normalized.Length > EmailMaxLength)
             throw new ArgumentException($"Email cannot exceed {EmailMaxLength} characters.");
+        if (!EmailRegex.IsMatch(normalized))
+            throw new BusinessRuleException("Invalid email format.");
 
         if (Email != normalized)
             EmailVerified = false;
@@ -111,13 +141,16 @@ public class User
     {
         if (string.IsNullOrWhiteSpace(passwordHash) || passwordHash.Length > PasswordHashMaxLength)
             throw new ArgumentException("Invalid password hash.");
+        
+        
 
         PasswordHash = passwordHash;
         Touch();
     }
 
-    public virtual void UpdateProfile(string avatarUrl, string bio, string websiteUrl, string githubUrl, string linkedinUrl)
+    public virtual void UpdateProfile(string displayName, string avatarUrl, string bio, string websiteUrl, string githubUrl, string linkedinUrl)
     {
+        SetDisplayName(displayName);
         AvatarUrl = NullIfBlank(avatarUrl);
         Bio = NullIfBlank(bio);
         WebsiteUrl = NullIfBlank(websiteUrl);
@@ -126,7 +159,7 @@ public class User
         Touch();
     }
 
-    public virtual void SetRole(UserRole role)
+    public virtual void SetRole(UserRoleEnum role)
     {
         Role = role;
         Touch();
@@ -140,18 +173,17 @@ public class User
         Touch();
     }
 
-    public virtual void Activate() => ChangeStatus(UserStatus.Active);
+    public virtual void Activate() => ChangeStatus(UserStatusEnum.Active);
 
-    public virtual void Suspend() => ChangeStatus(UserStatus.Suspended);
+    public virtual void Suspend() => ChangeStatus(UserStatusEnum.Suspended);
 
-    public virtual void Deactivate() => ChangeStatus(UserStatus.Inactive);
+    public virtual void Deactivate() => ChangeStatus(UserStatusEnum.Inactive);
 
-    /// <summary>Soft delete: the row is kept, flagged as <see cref="UserStatus.Deleted"/>.</summary>
     public virtual void Delete()
     {
-        if (Status == UserStatus.Deleted) return;
+        if (Status == UserStatusEnum.Deleted) return;
 
-        Status = UserStatus.Deleted;
+        Status = UserStatusEnum.Deleted;
         DeletedAt = DateTime.UtcNow;
         Touch();
     }
@@ -159,14 +191,14 @@ public class User
     public virtual void RegisterLogin() => LastLoginAt = DateTime.UtcNow;
 
     public virtual UserIdentity LinkIdentity(
-        AuthProvider provider,
+        AuthProviderEnum provider,
         string providerUserId,
         string providerEmail = null,
         string providerUsername = null,
         string providerAvatarUrl = null)
     {
         if (_identities.Any(i => i.Provider == provider && i.ProviderUserId == providerUserId))
-            throw new InvalidOperationException($"Identity {provider}/{providerUserId} is already linked to this user.");
+            throw new BusinessRuleException($"Identity {provider}/{providerUserId} is already linked to this user.");
 
         UserIdentity identity = new(Id, provider, providerUserId, providerEmail, providerUsername, providerAvatarUrl);
         _identities.Add(identity);
@@ -195,10 +227,10 @@ public class User
         return token;
     }
 
-    private void ChangeStatus(UserStatus status)
+    private void ChangeStatus(UserStatusEnum status)
     {
-        if (Status == UserStatus.Deleted)
-            throw new InvalidOperationException("A deleted user cannot change status.");
+        if (Status == UserStatusEnum.Deleted)
+            throw new BusinessRuleException("A deleted user cannot change status.");
         if (Status == status) return;
 
         Status = status;

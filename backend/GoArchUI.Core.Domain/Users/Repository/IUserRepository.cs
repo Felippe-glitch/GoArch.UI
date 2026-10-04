@@ -9,17 +9,17 @@ public interface IUserRepository : IGenericRepository<User>
 {
     Task<User> GetByUsernameAsync(string username, CancellationToken cancellationToken);
     Task<User> GetByEmailAsync(string email, CancellationToken cancellationToken);
-    Task<User> GetByIdentityAsync(AuthProvider provider, string providerUserId, CancellationToken cancellationToken);
+    Task<User> GetByIdentityAsync(AuthProviderEnum provider, string providerUserId, CancellationToken cancellationToken);
     Task<bool> HasAnyAsync(CancellationToken cancellationToken);
 
     Task<PaginatedResult<User>> FilterAsync(ListUsersFilter filters, CancellationToken cancellationToken)
-        => FilterAsync(filters, page: 1, pageSize: 10, sortBy: "CreatedAt", sortDirection: SortDirection.Ascending, cancellationToken);
+        => FilterAsync(filters, page: 1, pageSize: 10, sortBy: "CreatedAt", sortDirection: SortDirectionEnum.Ascending, cancellationToken);
 
     Task<PaginatedResult<User>> FilterAsync(
         ListUsersFilter filters,
         int page,
         int pageSize,
         string sortBy,
-        SortDirection sortDirection,
+        SortDirectionEnum sortDirection,
         CancellationToken cancellationToken);
 }

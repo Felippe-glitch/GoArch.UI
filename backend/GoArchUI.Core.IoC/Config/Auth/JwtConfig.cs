@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text;
 
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -33,6 +32,9 @@ public static class JwtConfig
             .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
             {
+                // Keeps claims under the names they were issued with ("sub", "role", "name")
+                // instead of remapping them to the long ClaimTypes.* URIs.
+                options.MapInboundClaims = false;
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuer = true,
@@ -44,13 +46,16 @@ public static class JwtConfig
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.Key)),
                     ClockSkew = TimeSpan.FromSeconds(30),
                     ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+                    NameClaimType = "name",
+                    // Tells [Authorize(Roles = ...)] which claim holds the role.
+                    RoleClaimType = "role",
                 };
 
                 options.Events = new JwtBearerEvents
                 {
                     OnTokenValidated = context =>
                     {
-                        var roleClaim = context.Principal?.FindFirst(ClaimTypes.Role) ?? context.Principal?.FindFirst("role");
+                        var roleClaim = context.Principal?.FindFirst("role");
                         if (roleClaim is null || string.IsNullOrWhiteSpace(roleClaim.Value))
                         {
                             context.Fail("JWT token is missing the required Role claim.");

@@ -60,16 +60,16 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(u => u.Status)
             .HasColumnName("status")
-            .HasConversion<UpperCaseEnumConverter<UserStatus>>()
+            .HasConversion<UpperCaseEnumConverter<UserStatusEnum>>()
             .HasMaxLength(20)
-            .HasDefaultValue(UserStatus.Active)
+            .HasDefaultValue(UserStatusEnum.Active)
             .ValueGeneratedNever();
 
         builder.Property(u => u.Role)
             .HasColumnName("role")
-            .HasConversion<UpperCaseEnumConverter<UserRole>>()
+            .HasConversion<UpperCaseEnumConverter<UserRoleEnum>>()
             .HasMaxLength(30)
-            .HasDefaultValue(UserRole.User)
+            .HasDefaultValue(UserRoleEnum.User)
             .ValueGeneratedNever();
 
         builder.Property(u => u.CreatedAt)
@@ -115,6 +115,9 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .WithOne()
             .HasForeignKey(t => t.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // 1:1 and tiny: always loaded with the user, so responses never come back with null settings.
+        builder.Navigation(u => u.Settings).AutoInclude();
 
         builder.Navigation(u => u.Identities).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(u => u.Sessions).UsePropertyAccessMode(PropertyAccessMode.Field);

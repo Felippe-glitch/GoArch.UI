@@ -2,7 +2,7 @@ using System.ComponentModel;
 
 namespace GoArchUI.Core.Domain.Users.Enums;
 
-public enum UserRole
+public enum UserRoleEnum
 {
     [Description("User")]
     User = 0,

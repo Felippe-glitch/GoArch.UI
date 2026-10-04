@@ -21,9 +21,9 @@ public class UserSettingsConfiguration : IEntityTypeConfiguration<UserSettings>
 
         builder.Property(s => s.Theme)
             .HasColumnName("theme")
-            .HasConversion<UpperCaseEnumConverter<Theme>>()
+            .HasConversion<UpperCaseEnumConverter<ThemeEnum>>()
             .HasMaxLength(20)
-            .HasDefaultValue(Theme.System)
+            .HasDefaultValue(ThemeEnum.System)
             .ValueGeneratedNever();
 
         builder.Property(s => s.Language)

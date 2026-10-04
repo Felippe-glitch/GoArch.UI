@@ -21,12 +21,12 @@ public abstract class GenericRepository<T>(GoArchUIDbContext Context) : IGeneric
         return Task.FromResult(entity);
     }
 
-    public async Task<PaginatedResult<T>> ListAsync(IQueryable<T> query, int page, int pageSize, string sortBy = "id", SortDirection sortDirection = SortDirection.Ascending)
+    public async Task<PaginatedResult<T>> ListAsync(IQueryable<T> query, int page, int pageSize, string sortBy = "id", SortDirectionEnum sortDirection = SortDirectionEnum.Ascending)
     {
         return await ListAsync<T>(query, page, pageSize, sortBy, sortDirection);
     }
 
-    protected static async Task<PaginatedResult<TResult>> ListAsync<TResult>(IQueryable<TResult> query, int page, int pageSize, string sortBy = "id", SortDirection sortDirection = SortDirection.Ascending) where TResult : class
+    protected static async Task<PaginatedResult<TResult>> ListAsync<TResult>(IQueryable<TResult> query, int page, int pageSize, string sortBy = "id", SortDirectionEnum sortDirection = SortDirectionEnum.Ascending) where TResult : class
     {
         if (page < 1) page = 1;
         if (pageSize < 1) pageSize = 10;
@@ -55,7 +55,7 @@ public abstract class GenericRepository<T>(GoArchUIDbContext Context) : IGeneric
         return Task.CompletedTask;
     }
 
-    private static IQueryable<TResult> ApplySorting<TResult>(IQueryable<TResult> query, string sortBy, SortDirection sortDirection)
+    private static IQueryable<TResult> ApplySorting<TResult>(IQueryable<TResult> query, string sortBy, SortDirectionEnum sortDirection)
     {
         PropertyInfo? property =
             typeof(TResult).GetProperty(sortBy, BindingFlags.IgnoreCase | BindingFlags.Public | BindingFlags.Instance)
@@ -68,7 +68,7 @@ public abstract class GenericRepository<T>(GoArchUIDbContext Context) : IGeneric
         MemberExpression access = Expression.Property(parameter, property);
         LambdaExpression selector = Expression.Lambda(access, parameter);
 
-        string method = sortDirection == SortDirection.Ascending ? "OrderBy" : "OrderByDescending";
+        string method = sortDirection == SortDirectionEnum.Ascending ? "OrderBy" : "OrderByDescending";
 
         MethodCallExpression call = Expression.Call(
             typeof(Queryable),

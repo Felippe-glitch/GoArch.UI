@@ -8,13 +8,10 @@ namespace GoArchUI.Core.Domain.Users.Entity;
 /// </summary>
 public class UserIdentity
 {
-    public const int ProviderUserIdMaxLength = 255;
-    public const int ProviderEmailMaxLength = 255;
-    public const int ProviderUsernameMaxLength = 255;
 
     public virtual Guid Id { get; protected set; }
     public virtual Guid UserId { get; protected set; }
-    public virtual AuthProvider Provider { get; protected set; }
+    public virtual AuthProviderEnum Provider { get; protected set; }
     public virtual string ProviderUserId { get; protected set; }
     public virtual string ProviderEmail { get; protected set; }
     public virtual string ProviderUsername { get; protected set; }
@@ -22,11 +19,15 @@ public class UserIdentity
     public virtual DateTime CreatedAt { get; protected set; }
     public virtual DateTime? LastLoginAt { get; protected set; }
 
+    public const int ProviderUserIdMaxLength = 255;
+    public const int ProviderEmailMaxLength = 255;
+    public const int ProviderUsernameMaxLength = 255;
+
     protected UserIdentity() { }
 
     internal UserIdentity(
         Guid userId,
-        AuthProvider provider,
+        AuthProviderEnum provider,
         string providerUserId,
         string providerEmail,
         string providerUsername,
@@ -45,7 +46,6 @@ public class UserIdentity
         UpdateProviderProfile(providerEmail, providerUsername, providerAvatarUrl);
     }
 
-    /// <summary>Refreshes the snapshot of the provider's profile, which may change between logins.</summary>
     public virtual void UpdateProviderProfile(string providerEmail, string providerUsername, string providerAvatarUrl)
     {
         if (providerEmail?.Length > ProviderEmailMaxLength)

@@ -8,7 +8,7 @@ public class PostgreSqlSettings
     public string Password { get; set; } = string.Empty;
     public string SSLMode { get; set; } = string.Empty;
     public string ChannelBinding { get; set; } = string.Empty;
-    public string Schema { get; set; } = "core";
+    public string Schema { get; set; } = "public";
 
     public string ConnectionString =>
         $"Host={Host};Database={Database};Username={Username};Password={Password};SSL Mode={SSLMode};Channel Binding={ChannelBinding}";

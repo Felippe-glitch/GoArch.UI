@@ -9,7 +9,7 @@ public class UserSettings
     public const string DefaultLanguage = "pt-BR";
 
     public virtual Guid UserId { get; protected set; }
-    public virtual Theme Theme { get; protected set; }
+    public virtual ThemeEnum Theme { get; protected set; }
     public virtual string Language { get; protected set; }
     public virtual bool EmailNotifications { get; protected set; }
     public virtual bool PublicProfile { get; protected set; }
@@ -21,7 +21,7 @@ public class UserSettings
     internal UserSettings(Guid userId)
     {
         UserId = userId;
-        Theme = Theme.System;
+        Theme = ThemeEnum.System;
         Language = DefaultLanguage;
         EmailNotifications = true;
         PublicProfile = true;
@@ -29,7 +29,7 @@ public class UserSettings
         UpdatedAt = CreatedAt;
     }
 
-    public virtual void SetTheme(Theme theme)
+    public virtual void SetTheme(ThemeEnum theme)
     {
         Theme = theme;
         Touch();

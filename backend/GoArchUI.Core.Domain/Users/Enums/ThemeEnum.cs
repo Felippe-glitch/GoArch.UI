@@ -2,7 +2,7 @@ using System.ComponentModel;
 
 namespace GoArchUI.Core.Domain.Users.Enums;
 
-public enum Theme
+public enum ThemeEnum
 {
     [Description("Light")]
     Light = 0,

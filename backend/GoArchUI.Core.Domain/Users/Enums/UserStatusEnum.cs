@@ -2,7 +2,7 @@ using System.ComponentModel;
 
 namespace GoArchUI.Core.Domain.Users.Enums;
 
-public enum UserStatus
+public enum UserStatusEnum
 {
     [Description("Active")]
     Active = 0,

@@ -1,9 +1,9 @@
+using GoArchUI.Core.CrossCutting.Exceptions;
+
 namespace GoArchUI.Core.Domain.Users.Entity;
 
-/// <summary>Single-use email verification token. Only its hash is stored.</summary>
 public class EmailVerificationToken
 {
-    public const int TokenHashMaxLength = 255;
 
     public virtual Guid Id { get; protected set; }
     public virtual Guid UserId { get; protected set; }
@@ -12,6 +12,8 @@ public class EmailVerificationToken
     public virtual DateTime? UsedAt { get; protected set; }
     public virtual DateTime CreatedAt { get; protected set; }
 
+    public const int TokenHashMaxLength = 255;
+    
     protected EmailVerificationToken() { }
 
     internal EmailVerificationToken(Guid userId, string tokenHash, DateTime expiresAt)
@@ -37,7 +39,7 @@ public class EmailVerificationToken
     public virtual void MarkAsUsed()
     {
         if (!IsValid(DateTime.UtcNow))
-            throw new InvalidOperationException("Token is expired or has already been used.");
+            throw new BusinessRuleException("Token is expired or has already been used.");
 
         UsedAt = DateTime.UtcNow;
     }

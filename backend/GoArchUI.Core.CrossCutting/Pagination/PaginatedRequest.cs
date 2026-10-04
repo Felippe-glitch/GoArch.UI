@@ -9,13 +9,13 @@ public class PaginatedRequest<T>
     [Range(1, int.MaxValue, ErrorMessage = "page must be greater than or equal to 1.")]
     public int Page { get; set; }
     public string SortBy { get; set; }
-    public SortDirection SortDirection { get; set; }
+    public SortDirectionEnum SortDirection { get; set; }
 
     public PaginatedRequest(
         int pageSize = 10,
         int page = 1,
         string sortBy = "Id",
-        SortDirection sortDirection = SortDirection.Ascending)
+        SortDirectionEnum sortDirection = SortDirectionEnum.Ascending)
     {
         PageSize = pageSize;
         Page = page;

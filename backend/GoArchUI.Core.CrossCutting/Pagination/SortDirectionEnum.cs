@@ -1,6 +1,6 @@
 namespace GoArchUI.Core.CrossCutting.Pagination;
 
-public enum SortDirection
+public enum SortDirectionEnum
 {
     Ascending,
     Descending

@@ -1,6 +1,7 @@
+using GoArchUI.Core.CrossCutting.Exceptions;
+
 namespace GoArchUI.Core.Domain.Users.Entity;
 
-/// <summary>Single-use password reset token. Only its hash is stored.</summary>
 public class PasswordResetToken
 {
     public const int TokenHashMaxLength = 255;
@@ -37,7 +38,7 @@ public class PasswordResetToken
     public virtual void MarkAsUsed()
     {
         if (!IsValid(DateTime.UtcNow))
-            throw new InvalidOperationException("Token is expired or has already been used.");
+            throw new BusinessRuleException("Token is expired or has already been used.");
 
         UsedAt = DateTime.UtcNow;
     }
