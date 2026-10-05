@@ -44,6 +44,8 @@ public class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
         builder.Property(s => s.RevokedAt)
             .HasColumnName("revoked_at");
 
+        builder.HasIndex(s => s.RefreshTokenHash).IsUnique();
+
         builder.Ignore(s => s.IsRevoked);
     }
 }

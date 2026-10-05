@@ -50,4 +50,19 @@ public class UserRepository(GoArchUIDbContext context) : GenericRepository<User>
 
         return await ListAsync(query, page, pageSize, sortBy, sortDirection);
     }
+
+    /// <summary>
+    /// Loads the session with this hash even when revoked (refresh reuse detection needs it)
+    /// plus every active session (so all of them can be revoked).
+    /// </summary>
+    public async Task<User?> GetBySessionTokenHashAsync(string refreshTokenHash, CancellationToken cancellationToken)
+        => await _context.Users
+            .Include(u => u.Sessions.Where(s => s.RefreshTokenHash == refreshTokenHash || s.RevokedAt == null))
+            .Where(u => u.Sessions.Any(s => s.RefreshTokenHash == refreshTokenHash))
+            .SingleOrDefaultAsync(cancellationToken);
+
+    public async Task<User?> GetWithActiveSessionsAsync(Guid id, CancellationToken cancellationToken)
+        => await _context.Users
+            .Include(u => u.Sessions.Where(s => s.RevokedAt == null))
+            .SingleOrDefaultAsync(u => u.Id == id, cancellationToken);
 }

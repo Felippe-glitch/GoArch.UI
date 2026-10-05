@@ -31,7 +31,8 @@ public class User
     public virtual DateTime UpdatedAt { get; protected set; }
     public virtual DateTime? LastLoginAt { get; protected set; }
     public virtual DateTime? DeletedAt { get; protected set; }
-
+    public virtual int FailedLoginCount { get; protected set; }
+    public virtual DateTime? LockoutEnd { get; protected set; }
     public virtual UserSetting Settings { get; protected set; }
 
     public const int UsernameMaxLength = 50;
@@ -49,6 +50,7 @@ public class User
     public virtual IReadOnlyCollection<PasswordResetToken> PasswordResetTokens => _passwordResetTokens.AsReadOnly();
 
     public virtual bool IsActive => Status == UserStatusEnum.Active;
+    public virtual bool IsLockedOut(DateTime utcNow) => LockoutEnd.HasValue && LockoutEnd.Value > utcNow;
 
     protected User() { }
 
@@ -147,8 +149,8 @@ public class User
     {
         if (string.IsNullOrWhiteSpace(passwordHash) || passwordHash.Length > PasswordHashMaxLength)
             throw new ArgumentException("Invalid password hash.");
-        
-        
+
+
 
         PasswordHash = passwordHash;
         Touch();
@@ -179,6 +181,19 @@ public class User
         Touch();
     }
 
+    public virtual void RegisterFailedLogin(int maxAttempts, TimeSpan lockoutDuration, DateTime utcNow)
+    {
+        if (maxAttempts < 1)
+            throw new ArgumentOutOfRangeException(nameof(maxAttempts), "maxAttempts must be greater than 0.");
+        FailedLoginCount++;
+        if (FailedLoginCount >= maxAttempts)
+        {
+            LockoutEnd = utcNow.Add(lockoutDuration);
+            FailedLoginCount = 0;
+        }
+        Touch();
+    }
+
     public virtual void Activate() => ChangeStatus(UserStatusEnum.Active);
 
     public virtual void Suspend() => ChangeStatus(UserStatusEnum.Suspended);
@@ -194,7 +209,13 @@ public class User
         Touch();
     }
 
-    public virtual void RegisterLogin() => LastLoginAt = DateTime.UtcNow;
+    public virtual void RegisterLogin()
+    {
+        LastLoginAt = DateTime.UtcNow;
+        FailedLoginCount = 0;
+        LockoutEnd = null;
+        Touch();
+    }
 
     public virtual UserIdentity LinkIdentity(
         AuthProviderEnum provider,
@@ -219,6 +240,19 @@ public class User
         return session;
     }
 
+    public virtual void RevokeAllSessions()
+    {
+        foreach (UserSession session in _sessions)
+        {
+            session.Revoke();
+        }
+    }
+
+    public virtual UserSession FindSession(string refreshTokenHash)
+    {
+        return _sessions.SingleOrDefault(x => x.RefreshTokenHash == refreshTokenHash);
+    }
+    
     public virtual EmailVerificationToken IssueEmailVerificationToken(string tokenHash, DateTime expiresAt)
     {
         EmailVerificationToken token = new(Id, tokenHash, expiresAt);
@@ -242,6 +276,7 @@ public class User
         Status = status;
         Touch();
     }
+
 
     private void Touch() => UpdatedAt = DateTime.UtcNow;
 
