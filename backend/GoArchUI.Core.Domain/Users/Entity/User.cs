@@ -242,7 +242,7 @@ public class User
 
     public virtual void RevokeAllSessions()
     {
-        foreach (var session in _sessions)
+        foreach (UserSession session in _sessions)
         {
             session.Revoke();
         }

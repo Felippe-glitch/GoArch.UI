@@ -84,6 +84,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(u => u.LastLoginAt)
             .HasColumnName("last_login_at");
 
+        builder.Property(u => u.FailedLoginCount)
+            .HasColumnName("failed_login_count")
+            .HasDefaultValue(0)
+            .ValueGeneratedNever();
+
+        builder.Property(u => u.LockoutEnd)
+            .HasColumnName("lockout_end");
+
         builder.Property(u => u.DeletedAt)
             .HasColumnName("deleted_at");
 

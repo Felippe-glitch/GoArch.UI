@@ -11,6 +11,8 @@ public interface IUserRepository : IGenericRepository<User>
     Task<User> GetByEmailAsync(string email, CancellationToken cancellationToken);
     Task<User> GetByIdentityAsync(AuthProviderEnum provider, string providerUserId, CancellationToken cancellationToken);
     Task<bool> HasAnyAsync(CancellationToken cancellationToken);
+    Task<User> GetBySessionTokenHashAsync(string refreshTokenHash, CancellationToken cancellationToken);
+    Task<User> GetWithActiveSessionsAsync(Guid id, CancellationToken cancellationToken);
 
     Task<PaginatedResult<User>> FilterAsync(ListUsersFilter filters, CancellationToken cancellationToken)
         => FilterAsync(filters, page: 1, pageSize: 10, sortBy: "CreatedAt", sortDirection: SortDirectionEnum.Ascending, cancellationToken);
