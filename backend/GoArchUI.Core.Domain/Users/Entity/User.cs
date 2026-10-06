@@ -41,6 +41,12 @@ public class User
     public const int DisplayNameMaxLength = 100;
     public const int EmailMaxLength = 255;
     public const int PasswordHashMaxLength = 255;
+    public const int PasswordMinLength = 8;
+    /// <summary>BCrypt ignores everything past the 72nd byte, so a longer password would only look stronger.</summary>
+    public const int PasswordMaxBytes = 72;
+
+    /// <summary>Shared with the request DTOs so the API rejects the same usernames the domain does.</summary>
+    public const string UsernamePattern = @"^[a-zA-Z0-9]+([-_][a-zA-Z0-9]+)*$";
 
     private readonly List<UserIdentity> _identities = [];
     private readonly List<UserSession> _sessions = [];
@@ -83,7 +89,7 @@ public class User
     /// - Cannot contain consecutive hyphens or underscores.
     /// </summary>
     private static readonly Regex UsernameRegex = new Regex(
-        @"^[a-zA-Z0-9]+([-_][a-zA-Z0-9]+)*$",
+        UsernamePattern,
         RegexOptions.Compiled
     );
 
@@ -272,9 +278,9 @@ public class User
         return identity;
     }
 
-    public virtual UserSession StartSession(string refreshTokenHash, DateTime expiresAt, IPAddress ipAddress = null, string userAgent = null)
+    public virtual UserSession StartSession(string refreshTokenHash, DateTime expiresAt, DateTime utcNow, IPAddress ipAddress = null, string userAgent = null)
     {
-        UserSession session = new(Id, refreshTokenHash, expiresAt, ipAddress, userAgent);
+        UserSession session = new(Id, refreshTokenHash, expiresAt, utcNow, ipAddress, userAgent);
         _sessions.Add(session);
         return session;
     }

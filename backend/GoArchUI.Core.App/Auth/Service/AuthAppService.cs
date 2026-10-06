@@ -102,7 +102,7 @@ public class AuthAppService(
         string refreshToken = OpaqueToken.Generate();
         DateTime refreshExpiresAt = now.AddDays(jwtSettings.RefreshExpirationDays);
 
-        user.StartSession(OpaqueToken.Hash(refreshToken), refreshExpiresAt, client.IpAddress, client.UserAgent);
+        user.StartSession(OpaqueToken.Hash(refreshToken), refreshExpiresAt, now, client.IpAddress, client.UserAgent);
 
         await unitOfWork.CommitAsync(cancellationToken);
 

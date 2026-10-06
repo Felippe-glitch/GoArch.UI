@@ -110,13 +110,42 @@ public class UserServiceTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public async Task Register_WithoutPassword_ThrowsBusinessRuleException(string? password)
+    [InlineData("1234567")]
+    public async Task Register_WithPasswordShorterThanMinimum_ThrowsBusinessRuleException(string? password)
     {
         BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
             () => _service.Register(ValidRegistration() with { Password = password }, Ct));
 
-        Assert.Equal("Password cannot be null or empty.", exception.Message);
+        Assert.Equal("Password must have at least 8 characters.", exception.Message);
         await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+        _passwordHasher.DidNotReceive().Hash(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData("a", 73)]
+    [InlineData("ç", 37)] // 37 characters, but 74 bytes: two per "ç"
+    public async Task Register_WithPasswordOver72Bytes_ThrowsBusinessRuleException(string character, int count)
+    {
+        string password = string.Concat(Enumerable.Repeat(character, count));
+
+        BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _service.Register(ValidRegistration() with { Password = password }, Ct));
+
+        Assert.Equal("Password cannot exceed 72 bytes; accented letters and symbols take more than one.", exception.Message);
+        _passwordHasher.DidNotReceive().Hash(Arg.Any<string>());
+    }
+
+    [Theory]
+    [InlineData("a", 8)]
+    [InlineData("a", 72)]
+    [InlineData("ç", 36)] // exactly 72 bytes
+    public async Task Register_WithPasswordWithinPolicy_CreatesUser(string character, int count)
+    {
+        string password = string.Concat(Enumerable.Repeat(character, count));
+
+        User user = await _service.Register(ValidRegistration() with { Password = password }, Ct);
+
+        Assert.Equal($"hashed:{password}", user.PasswordHash);
     }
 
     [Fact]
@@ -298,6 +327,20 @@ public class UserServiceTests
         _passwordHasher.DidNotReceive().Verify(Arg.Any<string>(), Arg.Any<string>());
     }
 
+    [Theory]
+    [InlineData("1234567")]
+    [InlineData("ççççççççççççççççççççççççççççççççççççç")] // 37 × "ç" = 74 bytes
+    public async Task ChangePassword_WithNewPasswordOutsidePolicy_ThrowsAndKeepsCurrentHash(string newPassword)
+    {
+        User user = GivenExistingUser();
+        ChangePasswordCommand command = new() { CurrentPassword = UserFactory.Password, NewPassword = newPassword };
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.ChangePassword(user.Id, command, Ct));
+
+        Assert.Equal(UserFactory.PasswordHash, user.PasswordHash);
+        _passwordHasher.DidNotReceive().Hash(Arg.Any<string>());
+    }
+
     [Fact]
     public async Task ChangePassword_WhenUserDoesNotExist_ThrowsEntityNotFoundException()
     {
@@ -334,7 +377,7 @@ public class UserServiceTests
 
     private UserSession GivenSession(User user, string refreshTokenHash)
     {
-        UserSession session = user.StartSession(refreshTokenHash, DateTime.UtcNow.AddDays(7));
+        UserSession session = user.StartSession(refreshTokenHash, DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         _repository.GetBySessionTokenHashAsync(refreshTokenHash, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
         return session;
     }
@@ -527,8 +570,8 @@ public class UserServiceTests
     public async Task EndAllSessions_RevokesEveryLoadedSession()
     {
         User user = UserFactory.Create();
-        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
-        user.StartSession("hash-2", DateTime.UtcNow.AddDays(7));
+        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
+        user.StartSession("hash-2", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         _repository.GetWithActiveSessionsAsync(user.Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
 
         await _service.EndAllSessions(user.Id, Ct);

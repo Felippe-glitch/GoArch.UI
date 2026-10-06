@@ -1,3 +1,4 @@
+using System.Text;
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.CrossCutting.Security;
 using GoArchUI.Core.Domain.Users.Command;
@@ -16,15 +17,14 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 
     public async Task<User> Register(RegisterUserCommand command, CancellationToken cancellationToken)
     {
+        EnsurePasswordPolicy(command.Password);
+
         if (await userRepository.GetByUsernameAsync(User.NormalizeUsername(command.Username), cancellationToken) is not null)
             throw new BusinessRuleException("A user with this username already exists.");
 
         if (await userRepository.GetByEmailAsync(User.NormalizeEmail(command.Email), cancellationToken) is not null)
             throw new BusinessRuleException("A user with this email already exists.");
 
-        if(string.IsNullOrEmpty(command.Password))
-            throw new BusinessRuleException("Password cannot be null or empty.");
-        
         string passwordHash = passwordHasher.Hash(command.Password);
 
         User user = new(command.Username, command.DisplayName, command.Email, passwordHash, command.Role);
@@ -72,6 +72,8 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
     }
     public async Task ChangePassword(Guid id, ChangePasswordCommand command, CancellationToken cancellationToken)
     {
+        EnsurePasswordPolicy(command.NewPassword);
+
         User user = await Validate(id, cancellationToken);
 
         // Accounts created through external providers have no local password to compare against.
@@ -168,6 +170,21 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 
         user?.RevokeAllSessions();
     }
+
+    /// <summary>
+    /// Every path that sets a password goes through here before hashing. Length only, no
+    /// composition rules (NIST SP 800-63B). Login does not apply it, so older passwords keep working.
+    /// </summary>
+    private static void EnsurePasswordPolicy(string password)
+    {
+        if (string.IsNullOrEmpty(password) || password.Length < User.PasswordMinLength)
+            throw new BusinessRuleException($"Password must have at least {User.PasswordMinLength} characters.");
+
+        if (Encoding.UTF8.GetByteCount(password) > User.PasswordMaxBytes)
+            throw new BusinessRuleException(
+                $"Password cannot exceed {User.PasswordMaxBytes} bytes; accented letters and symbols take more than one.");
+    }
+
     private static UnauthorizedAccessException InvalidCredentials() => new("Invalid credentials.");
 
     private static UnauthorizedAccessException InvalidSession() => new("Invalid or expired session.");

@@ -624,9 +624,9 @@ public class UserTests
     {
         User user = UserFactory.Create();
         DateTime expiresAt = DateTime.UtcNow.AddDays(7);
-        user.StartSession("hash-1", expiresAt);
-        user.StartSession("hash-2", expiresAt);
-        user.StartSession("hash-3", expiresAt);
+        user.StartSession("hash-1", expiresAt, DateTime.UtcNow);
+        user.StartSession("hash-2", expiresAt, DateTime.UtcNow);
+        user.StartSession("hash-3", expiresAt, DateTime.UtcNow);
 
         user.RevokeAllSessions();
 
@@ -638,7 +638,7 @@ public class UserTests
     public void RevokeAllSessions_KeepsOriginalRevocationTimeOfAlreadyRevokedSessions()
     {
         User user = UserFactory.Create();
-        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         revoked.Revoke();
         DateTime? revokedAt = revoked.RevokedAt;
 
@@ -652,8 +652,8 @@ public class UserTests
     {
         User user = UserFactory.Create();
         DateTime expiresAt = DateTime.UtcNow.AddDays(7);
-        user.StartSession("hash-1", expiresAt);
-        UserSession expected = user.StartSession("hash-2", expiresAt);
+        user.StartSession("hash-1", expiresAt, DateTime.UtcNow);
+        UserSession expected = user.StartSession("hash-2", expiresAt, DateTime.UtcNow);
 
         Assert.Same(expected, user.FindSession("hash-2"));
     }
@@ -662,7 +662,7 @@ public class UserTests
     public void FindSession_WhenHashIsUnknown_ReturnsNull()
     {
         User user = UserFactory.Create();
-        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
 
         Assert.Null(user.FindSession("unknown-hash"));
     }
@@ -672,7 +672,7 @@ public class UserTests
     {
         // Refresh reuse detection depends on finding a session that was already revoked.
         User user = UserFactory.Create();
-        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         revoked.Revoke();
 
         Assert.Same(revoked, user.FindSession("hash-1"));

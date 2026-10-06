@@ -19,7 +19,7 @@ public class UserSession
     
     protected UserSession() { }
 
-    internal UserSession(Guid userId, string refreshTokenHash, DateTime expiresAt, IPAddress ipAddress, string userAgent)
+    internal UserSession(Guid userId, string refreshTokenHash, DateTime expiresAt, DateTime utcNow, IPAddress ipAddress, string userAgent)
     {
         if (string.IsNullOrWhiteSpace(refreshTokenHash) || refreshTokenHash.Length > RefreshTokenHashMaxLength)
             throw new ArgumentException("Invalid refresh token hash.");
@@ -29,7 +29,9 @@ public class UserSession
         RefreshTokenHash = refreshTokenHash;
         IpAddress = ipAddress;
         UserAgent = userAgent;
-        CreatedAt = DateTime.UtcNow;
+        // The caller's clock, the one expiresAt was computed from. DateTime.UtcNow here would
+        // compare instants from two different clocks (and break under a fake one in tests).
+        CreatedAt = utcNow;
 
         if (expiresAt <= CreatedAt)
             throw new ArgumentException("Session expiration must be in the future.");
