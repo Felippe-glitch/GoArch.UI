@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
@@ -99,6 +101,43 @@ public class User
         @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
         RegexOptions.Compiled
     );
+
+    /// <summary>Runs of characters a username cannot hold; each run becomes a single separator.</summary>
+    private static readonly Regex UsernameInvalidRunRegex = new Regex(
+        @"[^a-z0-9-]+",
+        RegexOptions.Compiled
+    );
+
+    /// <summary>Consecutive separators, which <see cref="UsernameRegex"/> rejects.</summary>
+    private static readonly Regex UsernameSeparatorRunRegex = new Regex(
+        @"[-_]{2,}",
+        RegexOptions.Compiled
+    );
+
+    /// <summary>
+    /// Turns free text (a provider login, the local part of an email) into a username that
+    /// <see cref="SetUsername"/> accepts, at most <see cref="UsernameMaxLength"/> minus
+    /// <paramref name="reservedLength"/> characters long so a numeric suffix still fits.
+    /// Returns null when nothing usable is left (e.g. a seed made only of symbols).
+    /// </summary>
+    public static string ToUsernameCandidate(string seed, int reservedLength = 0)
+    {
+        if (reservedLength < 0 || reservedLength >= UsernameMaxLength)
+            throw new ArgumentOutOfRangeException(nameof(reservedLength));
+        string decomposed = NormalizeUsername(seed).Normalize(NormalizationForm.FormD);
+        string withoutAccents = new(decomposed
+            .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            .ToArray());
+
+        string candidate = UsernameInvalidRunRegex.Replace(withoutAccents, "_");
+        candidate = UsernameSeparatorRunRegex.Replace(candidate, "_").Trim('-', '_');
+
+        int maxLength = UsernameMaxLength - reservedLength;
+        if (candidate.Length > maxLength)
+            candidate = candidate[..maxLength].TrimEnd('-', '_');
+
+        return candidate.Length == 0 ? null : candidate;
+    }
 
     public virtual void SetUsername(string username)
     {

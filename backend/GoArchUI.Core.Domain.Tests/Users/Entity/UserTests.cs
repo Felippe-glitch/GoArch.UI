@@ -108,6 +108,61 @@ public class UserTests
     }
 
     [Theory]
+    [InlineData("Octocat", "octocat")]
+    [InlineData("joao-silva", "joao-silva")]
+    [InlineData("joao.silva", "joao_silva")]
+    [InlineData("maria..souza", "maria_souza")]
+    [InlineData("ali--ce", "ali_ce")]
+    [InlineData("user+tag", "user_tag")]
+    [InlineData("-john_", "john")]
+    [InlineData("João Conceição", "joao_conceicao")]
+    public void ToUsernameCandidate_ProducesUsernameAcceptedBySetUsername(string seed, string expected)
+    {
+        string candidate = User.ToUsernameCandidate(seed);
+        User user = UserFactory.Create();
+
+        user.SetUsername(candidate);
+
+        Assert.Equal(expected, candidate);
+        Assert.Equal(expected, user.Username);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("...")]
+    [InlineData("日本語")]
+    public void ToUsernameCandidate_WhenNothingUsableIsLeft_ReturnsNull(string seed)
+    {
+        Assert.Null(User.ToUsernameCandidate(seed));
+    }
+
+    [Fact]
+    public void ToUsernameCandidate_LeavesRoomForSuffix()
+    {
+        string candidate = User.ToUsernameCandidate(new string('a', 60), reservedLength: 4);
+
+        Assert.Equal(User.UsernameMaxLength - 4, candidate.Length);
+        UserFactory.Create().SetUsername(candidate + "1234");
+    }
+
+    [Fact]
+    public void ToUsernameCandidate_WhenTruncationEndsOnSeparator_TrimsIt()
+    {
+        // "aaa…a_b" cut at 46 characters would end with "_".
+        string candidate = User.ToUsernameCandidate(new string('a', 45) + ".b", reservedLength: 4);
+
+        Assert.Equal(new string('a', 45), candidate);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(User.UsernameMaxLength)]
+    public void ToUsernameCandidate_WithInvalidReservedLength_ThrowsArgumentOutOfRangeException(int reservedLength)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => User.ToUsernameCandidate("alice", reservedLength));
+    }
+
+    [Theory]
     [InlineData("Ana", "Ana")]
     [InlineData("  José da Silva  ", "José da Silva")]
     [InlineData("O'Brien", "O'Brien")]

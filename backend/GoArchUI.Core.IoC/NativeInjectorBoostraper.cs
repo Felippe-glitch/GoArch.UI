@@ -17,6 +17,7 @@ using GoArchUI.Core.Infra.Users.Repository;
 using GoArchUI.Core.IoC.Config;
 using GoArchUI.Core.IoC.Config.Auth;
 using GoArchUI.Core.IoC.Config.Database;
+using GoArchUI.Core.App.Auth;
 
 namespace GoArchUI.Core.IoC;
 
@@ -50,6 +51,7 @@ public static class NativeInjectorBoostraper
         services.AddSingleton<IPasswordHasher, BCryptPasswordHasher>();
         services.AddScoped<IUserAppService, UserAppService>();
         services.AddScoped<IUserSettingAppService, UserSettingAppService>();
+        services.Configure<LockoutSettings>(configuration.GetSection("RateLimit:Auth"));
 
         return services;
     }
