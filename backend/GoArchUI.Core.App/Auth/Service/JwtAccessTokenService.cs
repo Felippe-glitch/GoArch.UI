@@ -4,6 +4,8 @@ using System.Text;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using GoArchUI.Core.App.Auth.Service.Interface;
+using GoArchUI.Core.App.Auth.Settings;
+using GoArchUI.Core.App.Auth.Tokens;
 using GoArchUI.Core.Domain.Users.Entity;
 
 namespace GoArchUI.Core.App.Auth.Service;
@@ -36,10 +38,8 @@ public class JwtAccessTokenService(JwtSettings settings, TimeProvider timeProvid
             Claims = new Dictionary<string, object>
             {
                 [JwtRegisteredClaimNames.Sub] = user.Id.ToString(),
-                // Unique per token: the handle a future Redis denylist would revoke it by.
                 [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString(),
                 ["name"] = user.Username,
-                // "User" | "Admin" — the enum name [Authorize(Roles = ...)] compares against.
                 ["role"] = user.Role.ToString(),
             },
         };

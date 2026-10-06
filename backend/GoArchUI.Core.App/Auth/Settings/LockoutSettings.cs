@@ -1,6 +1,6 @@
 using System;
 
-namespace GoArchUI.Core.App.Auth;
+namespace GoArchUI.Core.App.Auth.Settings;
 
 /// <summary>
 /// Acount lockout settings. This class is used to configure the lockout behavor of the application.

@@ -1,3 +1,4 @@
+using GoArchUI.Core.App.Auth.Tokens;
 using GoArchUI.Core.Domain.Users.Entity;
 
 namespace GoArchUI.Core.App.Auth.Service.Interface;

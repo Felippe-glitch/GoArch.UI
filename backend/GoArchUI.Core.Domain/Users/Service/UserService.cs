@@ -5,11 +5,15 @@ using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Interfaces.Service;
 using GoArchUI.Core.Domain.Users.Repository;
+using GoArchUI.Core.Domain.UserSessions.Entity;
 
 namespace GoArchUI.Core.Domain.Users.Service;
 
 public class UserService(IUserRepository userRepository, IPasswordHasher passwordHasher) : IUserService
 {
+    /// <summary>Hash of a random password, computed once per process, to verify against when there is no real one.</summary>
+    private static string _dummyPasswordHash;
+
     public async Task<User> Register(RegisterUserCommand command, CancellationToken cancellationToken)
     {
         if (await userRepository.GetByUsernameAsync(User.NormalizeUsername(command.Username), cancellationToken) is not null)
@@ -83,4 +87,88 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 
     public async Task<bool> HasAny(CancellationToken cancellationToken) => await userRepository.HasAnyAsync(cancellationToken);
 
+    public async Task<User> Authenticate(
+        string login,
+        string password,
+        int maxFailedAttempts,
+        TimeSpan lockoutDuration,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        // Usernames cannot contain '@', so its presence tells an e-mail apart.
+        User user = login.Contains('@')
+            ? await userRepository.GetByEmailAsync(User.NormalizeEmail(login), cancellationToken)
+            : await userRepository.GetByUsernameAsync(User.NormalizeUsername(login), cancellationToken);
+
+        // No account, or one created through an external provider (no password). BCrypt runs anyway:
+        // answering faster here would let response times reveal which logins exist.
+        if (user?.PasswordHash is null)
+        {
+            _dummyPasswordHash ??= passwordHasher.Hash(Guid.NewGuid().ToString());
+            passwordHasher.Verify(password, _dummyPasswordHash);
+            throw InvalidCredentials();
+        }
+
+        // A locked account refuses even the right password. Verifying anyway keeps the timing equal
+        // and doesn't count the attempt, so the lockout isn't extended.
+        if (user.IsLockedOut(utcNow))
+        {
+            passwordHasher.Verify(password, user.PasswordHash);
+            throw InvalidCredentials();
+        }
+
+        if (!passwordHasher.Verify(password, user.PasswordHash))
+        {
+            user.RegisterFailedLogin(maxFailedAttempts, lockoutDuration, utcNow);
+            throw InvalidCredentials();
+        }
+
+        if (!user.IsActive)
+            throw InvalidCredentials();
+
+        user.RegisterLogin();
+        return user;
+    }
+
+    public async Task<User> ConsumeSession(string refreshTokenHash, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        User user = await userRepository.GetBySessionTokenHashAsync(refreshTokenHash, cancellationToken)
+                    ?? throw InvalidSession();
+
+        // Always found: the repository loads this session even when it is already revoked.
+        UserSession session = user.FindSession(refreshTokenHash);
+
+        if (session.IsRevoked)
+        {
+            user.RevokeAllSessions();
+            throw new RefreshTokenReuseException(user.Id);
+        }
+
+        if (!session.IsActive(utcNow) || !user.IsActive)
+        {
+            session.Revoke();
+            throw InvalidSession();
+        }
+
+        session.Revoke();
+        return user;
+    }
+
+    public async Task EndSession(string refreshTokenHash, CancellationToken cancellationToken)
+    {
+        User user = await userRepository.GetBySessionTokenHashAsync(refreshTokenHash, cancellationToken);
+
+        user?.FindSession(refreshTokenHash).Revoke();
+    }
+
+    public async Task EndAllSessions(Guid userId, CancellationToken cancellationToken)
+    {
+        // Not GetAsync: RevokeAllSessions only reaches the sessions that were loaded.
+        User user = await userRepository.GetWithActiveSessionsAsync(userId, cancellationToken);
+
+        user?.RevokeAllSessions();
+    }
+    private static UnauthorizedAccessException InvalidCredentials() => new("Invalid credentials.");
+
+    private static UnauthorizedAccessException InvalidSession() => new("Invalid or expired session.");
 }

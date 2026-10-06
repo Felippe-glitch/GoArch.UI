@@ -5,6 +5,7 @@ using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Service;
+using GoArchUI.Core.Domain.UserSessions.Entity;
 using NSubstitute;
 
 namespace GoArchUI.Core.Domain.Tests.Users.Service;
@@ -25,6 +26,8 @@ public class UserServiceTests
         _repository.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByUsernameAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetBySessionTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetWithActiveSessionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
 
         // Deterministic stand-in for BCrypt: "hashed:" + password.
         _passwordHasher.Hash(Arg.Any<string>()).Returns(call => $"hashed:{call.ArgAt<string>(0)}");
@@ -313,5 +316,230 @@ public class UserServiceTests
         bool result = await _service.HasAny(Ct);
 
         Assert.Equal(exists, result);
+    }
+
+    private const int MaxFailedAttempts = 5;
+    private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
+
+    private Task<User> Authenticate(string login, string password)
+        => _service.Authenticate(login, password, MaxFailedAttempts, LockoutDuration, DateTime.UtcNow, Ct);
+
+    private User GivenUserWithLogin(User? user = null)
+    {
+        user ??= UserFactory.Create();
+        _repository.GetByEmailAsync(user.Email, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        _repository.GetByUsernameAsync(user.Username, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        return user;
+    }
+
+    private UserSession GivenSession(User user, string refreshTokenHash)
+    {
+        UserSession session = user.StartSession(refreshTokenHash, DateTime.UtcNow.AddDays(7));
+        _repository.GetBySessionTokenHashAsync(refreshTokenHash, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        return session;
+    }
+
+    [Fact]
+    public async Task Authenticate_ByEmail_ReturnsUserAndRegistersLogin()
+    {
+        User user = GivenUserWithLogin();
+
+        User result = await Authenticate(" ALICE@Example.com ", UserFactory.Password);
+
+        Assert.Same(user, result);
+        Assert.NotNull(user.LastLoginAt);
+        await _repository.Received(1).GetByEmailAsync("alice@example.com", Ct);
+        await _repository.DidNotReceive().GetByUsernameAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Authenticate_ByUsername_ReturnsUser()
+    {
+        User user = GivenUserWithLogin();
+
+        User result = await Authenticate("  Alice ", UserFactory.Password);
+
+        Assert.Same(user, result);
+        await _repository.Received(1).GetByUsernameAsync("alice", Ct);
+        await _repository.DidNotReceive().GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Authenticate_WhenUserDoesNotExist_StillVerifiesAPassword()
+    {
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Authenticate("ghost@example.com", UserFactory.Password));
+
+        Assert.Equal("Invalid credentials.", exception.Message);
+        // Equal timing: BCrypt runs even though there is no account to check.
+        _passwordHasher.Received(1).Verify(UserFactory.Password, Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Authenticate_OnAccountWithoutPassword_StillVerifiesAPassword()
+    {
+        GivenUserWithLogin(UserFactory.Create(passwordHash: null));
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Authenticate("alice", "qualquer"));
+
+        Assert.Equal("Invalid credentials.", exception.Message);
+        _passwordHasher.Received(1).Verify("qualquer", Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Authenticate_WithWrongPassword_RecordsTheFailedAttempt()
+    {
+        User user = GivenUserWithLogin();
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Authenticate("alice", "senha-errada"));
+
+        Assert.Equal("Invalid credentials.", exception.Message);
+        Assert.Equal(1, user.FailedLoginCount);
+        Assert.Null(user.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task Authenticate_WithWrongPasswordMaxTimes_LocksTheAccount()
+    {
+        User user = GivenUserWithLogin();
+
+        for (int i = 0; i < MaxFailedAttempts; i++)
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Authenticate("alice", "senha-errada"));
+
+        Assert.True(user.IsLockedOut(DateTime.UtcNow));
+    }
+
+    [Fact]
+    public async Task Authenticate_WhenLockedOut_RejectsTheRightPasswordWithoutCountingIt()
+    {
+        User user = GivenUserWithLogin();
+        user.RegisterFailedLogin(maxAttempts: 1, LockoutDuration, DateTime.UtcNow);
+        DateTime? lockoutEnd = user.LockoutEnd;
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Authenticate("alice", UserFactory.Password));
+
+        Assert.Equal("Invalid credentials.", exception.Message);
+        Assert.Equal(0, user.FailedLoginCount);
+        Assert.Equal(lockoutEnd, user.LockoutEnd);
+        Assert.Null(user.LastLoginAt);
+        // Equal timing: BCrypt runs even though the answer is already known.
+        _passwordHasher.Received(1).Verify(UserFactory.Password, UserFactory.PasswordHash);
+    }
+
+    [Fact]
+    public async Task Authenticate_WhenAccountIsNotActive_RejectsTheRightPassword()
+    {
+        User user = GivenUserWithLogin();
+        user.Suspend();
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Authenticate("alice", UserFactory.Password));
+
+        Assert.Equal("Invalid credentials.", exception.Message);
+        Assert.Null(user.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task ConsumeSession_WithActiveSession_RevokesItAndReturnsOwner()
+    {
+        User user = UserFactory.Create();
+        UserSession session = GivenSession(user, "hash-1");
+
+        User result = await _service.ConsumeSession("hash-1", DateTime.UtcNow, Ct);
+
+        Assert.Same(user, result);
+        Assert.True(session.IsRevoked);
+    }
+
+    [Fact]
+    public async Task ConsumeSession_WithUnknownHash_ThrowsInvalidSession()
+    {
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => _service.ConsumeSession("unknown-hash", DateTime.UtcNow, Ct));
+
+        Assert.Equal("Invalid or expired session.", exception.Message);
+    }
+
+    [Fact]
+    public async Task ConsumeSession_WithRevokedSession_RevokesEverySessionAndReportsReuse()
+    {
+        User user = UserFactory.Create();
+        UserSession stolen = GivenSession(user, "hash-1");
+        UserSession current = GivenSession(user, "hash-2");
+        stolen.Revoke();
+
+        RefreshTokenReuseException exception = await Assert.ThrowsAsync<RefreshTokenReuseException>(
+            () => _service.ConsumeSession("hash-1", DateTime.UtcNow, Ct));
+
+        Assert.Equal(user.Id, exception.UserId);
+        // The client sees the same message as for any invalid session.
+        Assert.Equal("Invalid or expired session.", exception.Message);
+        Assert.True(current.IsRevoked);
+    }
+
+    [Fact]
+    public async Task ConsumeSession_WithExpiredSession_RevokesItAndThrows()
+    {
+        User user = UserFactory.Create();
+        UserSession session = GivenSession(user, "hash-1");
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => _service.ConsumeSession("hash-1", DateTime.UtcNow.AddDays(8), Ct));
+
+        Assert.Equal("Invalid or expired session.", exception.Message);
+        Assert.True(session.IsRevoked);
+    }
+
+    [Fact]
+    public async Task ConsumeSession_WhenAccountIsNotActive_RevokesItAndThrows()
+    {
+        User user = UserFactory.Create();
+        UserSession session = GivenSession(user, "hash-1");
+        user.Suspend();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => _service.ConsumeSession("hash-1", DateTime.UtcNow, Ct));
+
+        Assert.True(session.IsRevoked);
+    }
+
+    [Fact]
+    public async Task EndSession_RevokesTheSession()
+    {
+        User user = UserFactory.Create();
+        UserSession session = GivenSession(user, "hash-1");
+
+        await _service.EndSession("hash-1", Ct);
+
+        Assert.True(session.IsRevoked);
+    }
+
+    [Fact]
+    public async Task EndSession_WithUnknownHash_DoesNothing()
+    {
+        await _service.EndSession("unknown-hash", Ct);
+    }
+
+    [Fact]
+    public async Task EndAllSessions_RevokesEveryLoadedSession()
+    {
+        User user = UserFactory.Create();
+        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        user.StartSession("hash-2", DateTime.UtcNow.AddDays(7));
+        _repository.GetWithActiveSessionsAsync(user.Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+
+        await _service.EndAllSessions(user.Id, Ct);
+
+        Assert.All(user.Sessions, session => Assert.True(session.IsRevoked));
+        await _repository.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task EndAllSessions_WhenUserDoesNotExist_DoesNothing()
+    {
+        await _service.EndAllSessions(Guid.NewGuid(), Ct);
     }
 }

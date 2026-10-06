@@ -14,4 +14,25 @@ public interface IUserService
     Task<User> Edit(Guid id, EditUserCommand command, CancellationToken cancellationToken);
     Task ChangePassword(Guid id, ChangePasswordCommand command, CancellationToken cancellationToken);
     Task<bool> HasAny(CancellationToken cancellationToken );
+
+    /// <summary>
+    /// Checks a login (e-mail or username) and password, then registers the successful login.
+    /// Every rejection throws the same <see cref="UnauthorizedAccessException"/>; a wrong password is
+    /// recorded on the user (and may lock the account) before throwing, so the caller must commit
+    /// even when this throws.
+    /// </summary>
+    Task<User> Authenticate(string login, string password, int maxFailedAttempts, TimeSpan lockoutDuration, DateTime utcNow, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Validates the session behind a refresh token hash and revokes it, since each refresh token is
+    /// single-use; the caller then starts the replacement session. Rejections revoke what they must
+    /// before throwing (a reused token revokes every session), so the caller must commit even then.
+    /// </summary>
+    Task<User> ConsumeSession(string refreshTokenHash, DateTime utcNow, CancellationToken cancellationToken);
+
+    /// <summary>Revokes the session behind a refresh token hash. Unknown or already ended sessions are ignored.</summary>
+    Task EndSession(string refreshTokenHash, CancellationToken cancellationToken);
+
+    /// <summary>Revokes every active session of the user. An unknown user is ignored.</summary>
+    Task EndAllSessions(Guid userId, CancellationToken cancellationToken);
 }

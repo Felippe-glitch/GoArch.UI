@@ -3,7 +3,7 @@ using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace GoArchUI.Core.App.Auth;
+namespace GoArchUI.Core.App.Auth.Tokens;
 
 public static class OpaqueToken
 {

@@ -1,9 +1,9 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using GoArchUI.Core.App.Auth;
 using GoArchUI.Core.App.Auth.Service;
 using GoArchUI.Core.App.Auth.Service.Interface;
+using GoArchUI.Core.App.Auth.Settings;
 using GoArchUI.Core.App.Common;
 using GoArchUI.Core.App.Users.Service;
 using GoArchUI.Core.App.Users.Service.Interface;
@@ -54,6 +54,7 @@ public static class NativeInjectorBoostraper
         services.AddSingleton<IAccessTokenService, JwtAccessTokenService>();
         services.AddScoped<IUserAppService, UserAppService>();
         services.AddScoped<IUserSettingAppService, UserSettingAppService>();
+        services.AddScoped<IAuthAppService, AuthAppService>();
         services.Configure<LockoutSettings>(configuration.GetSection("RateLimit:Auth"));
 
         return services;

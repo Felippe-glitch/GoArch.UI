@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace GoArchUI.Core.App.Auth;
+namespace GoArchUI.Core.App.Auth.Settings;
 
 /// <summary>JWT signing/validation parameters (the <c>Jwt</c> configuration section).</summary>
 public class JwtSettings
@@ -12,7 +12,7 @@ public class JwtSettings
     public int ExpirationMinutes { get; set; } = 15;
     /// <summary>
     /// Refresh token lifetime, in days (default: 7). Refresh tokens are opaque (see
-    /// <see cref="OpaqueToken"/>), not JWTs, so they carry no issuer/audience of their own.
+    /// <see cref="Tokens.OpaqueToken"/>), not JWTs, so they carry no issuer/audience of their own.
     /// </summary>
     public int RefreshExpirationDays { get; set; } = 7;
 

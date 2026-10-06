@@ -1,6 +1,7 @@
 using System;
+using GoArchUI.Core.App.Auth.Tokens;
 
-namespace GoArchUI.Core.App.Auth;
+namespace GoArchUI.Core.App.Auth.Model;
 
 /// <summary>
 /// Internal outcome of a login or refresh. Never serialized as-is: the API sends the access token
