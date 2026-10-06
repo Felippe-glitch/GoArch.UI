@@ -10,16 +10,11 @@ public class JwtSettings
     public string Audience { get; set; } = "GoArchUI";
     /// <summary>Access token lifetime, in minutes (short-lived; default: 15).</summary>
     public int ExpirationMinutes { get; set; } = 15;
-    /// <summary>Refresh token lifetime, in days (default: 7).</summary>
-    public int RefreshExpirationDays { get; set; } = 7;
-
     /// <summary>
-    /// Audience of the refresh token — intentionally distinct from the access token's. The
-    /// JwtBearer middleware validates <see cref="Audience"/>, so a refresh token (with this
-    /// audience) is rejected on protected routes, preventing the long-lived token from being
-    /// used as a bearer token.
+    /// Refresh token lifetime, in days (default: 7). Refresh tokens are opaque (see
+    /// <see cref="OpaqueToken"/>), not JWTs, so they carry no issuer/audience of their own.
     /// </summary>
-    public string RefreshAudience => $"{Audience}:refresh";
+    public int RefreshExpirationDays { get; set; } = 7;
 
     /// <summary>
     /// Minimum size of the signing key, in bytes. This is the HMAC-SHA256 block size: a
