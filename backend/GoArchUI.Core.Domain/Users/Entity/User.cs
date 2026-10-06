@@ -298,12 +298,15 @@ public class User
         return _sessions.SingleOrDefault(x => x.RefreshTokenHash == refreshTokenHash);
     }
     
-    public virtual EmailVerificationToken IssueEmailVerificationToken(string tokenHash, DateTime expiresAt)
+    public virtual EmailVerificationToken IssueEmailVerificationToken(string tokenHash, DateTime expiresAt, DateTime utcNow)
     {
-        EmailVerificationToken token = new(Id, tokenHash, expiresAt);
+        EmailVerificationToken token = new(Id, tokenHash, expiresAt, utcNow);
         _emailVerificationTokens.Add(token);
         return token;
     }
+
+    public virtual EmailVerificationToken FindEmailVerificationToken(string tokenHash)
+        => _emailVerificationTokens.SingleOrDefault(t => t.TokenHash == tokenHash);
 
     public virtual PasswordResetToken IssuePasswordResetToken(string tokenHash, DateTime expiresAt)
     {

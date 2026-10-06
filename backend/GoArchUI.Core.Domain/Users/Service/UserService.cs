@@ -1,5 +1,6 @@
 using System.Text;
 using GoArchUI.Core.CrossCutting.Exceptions;
+using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.CrossCutting.Security;
 using GoArchUI.Core.Domain.Users.Command;
 using GoArchUI.Core.Domain.Users.Entity;
@@ -15,22 +16,39 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
     /// <summary>Hash of a random password, computed once per process, to verify against when there is no real one.</summary>
     private static string _dummyPasswordHash;
 
-    public async Task<User> Register(RegisterUserCommand command, CancellationToken cancellationToken)
+    public async Task<RegistrationResult> Register(RegisterUserCommand command, CancellationToken cancellationToken)
     {
         EnsurePasswordPolicy(command.Password);
 
+        // Usernames are public (profile URLs), so saying one is taken reveals nothing new.
         if (await userRepository.GetByUsernameAsync(User.NormalizeUsername(command.Username), cancellationToken) is not null)
             throw new BusinessRuleException("A user with this username already exists.");
 
-        if (await userRepository.GetByEmailAsync(User.NormalizeEmail(command.Email), cancellationToken) is not null)
-            throw new BusinessRuleException("A user with this email already exists.");
-
+        // Hashed before the e-mail lookup so both outcomes pay for BCrypt: response time must not
+        // reveal whether the address is registered.
         string passwordHash = passwordHasher.Hash(command.Password);
+
+        User existing = await userRepository.GetByEmailAsync(User.NormalizeEmail(command.Email), cancellationToken);
+        if (existing is not null)
+            return new RegistrationResult(existing, IsNewAccount: false);
 
         User user = new(command.Username, command.DisplayName, command.Email, passwordHash, command.Role);
         await userRepository.InsertAsync(user, cancellationToken);
 
-        return user;
+        return new RegistrationResult(user, IsNewAccount: true);
+    }
+
+    public async Task VerifyEmail(string tokenHash, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        User user = await userRepository.GetByEmailVerificationTokenHashAsync(tokenHash, cancellationToken);
+        EmailVerificationToken token = user?.FindEmailVerificationToken(tokenHash);
+
+        // Unknown, expired and already used tokens look the same to the client.
+        if (token is null || !token.IsValid(utcNow))
+            throw new BusinessRuleException("Invalid or expired verification link.");
+
+        token.MarkAsUsed(utcNow);
+        user.VerifyEmail();
     }
 
     public async Task<User> GetByUsername(string username, CancellationToken cancellationToken)
@@ -125,7 +143,10 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
             throw InvalidCredentials();
         }
 
-        if (!user.IsActive)
+        // An unconfirmed e-mail gets the same answer as a wrong password. Saying "confirm your
+        // e-mail" here would let anyone register an address and then probe whether the account
+        // was really created (new address) or the address was already taken (no account).
+        if (!user.IsActive || !user.EmailVerified)
             throw InvalidCredentials();
 
         user.RegisterLogin();

@@ -10,4 +10,5 @@
   <Project Path="GoArchUI.Core.Domain/GoArchUI.Core.Domain.csproj" />
   <Project Path="GoArchUI.Core.Infra/GoArchUI.Core.Infra.csproj" />
   <Project Path="GoArchUI.Core.IoC/GoArchUI.Core.IoC.csproj" />
+  <Project Path="GoArchUI.Core.Jobs/GoArchUI.Core.Jobs.csproj" />
 </Solution>

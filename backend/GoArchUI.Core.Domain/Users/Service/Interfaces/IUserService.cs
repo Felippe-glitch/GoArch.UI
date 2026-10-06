@@ -1,12 +1,22 @@
 using GoArchUI.Core.Domain.Users.Command;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.Domain.Users.Service;
 
 namespace GoArchUI.Core.Domain.Users.Interfaces.Service;
 
 public interface IUserService
 {
-    Task<User> Register(RegisterUserCommand command, CancellationToken cancellationToken);
+    /// <summary>
+    /// Creates the account, unless the e-mail is already taken: then nothing is created and the
+    /// existing owner is returned, so the caller can answer the same way in both cases. A taken
+    /// username still throws, since usernames are public anyway.
+    /// </summary>
+    Task<RegistrationResult> Register(RegisterUserCommand command, CancellationToken cancellationToken);
+
+    /// <summary>Confirms the e-mail behind a verification token hash and consumes the token.</summary>
+    Task VerifyEmail(string tokenHash, DateTime utcNow, CancellationToken cancellationToken);
+
     Task<User> GetByUsername(string username, CancellationToken cancellationToken);
     Task<User> GetByEmail(string email, CancellationToken cancellationToken);
     Task<User> Validate(Guid id, CancellationToken cancellationToken);

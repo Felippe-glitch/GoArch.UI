@@ -24,6 +24,7 @@
     <ProjectReference Include="..\GoArchUI.Core.App\GoArchUI.Core.App.csproj" />
     <ProjectReference Include="..\GoArchUI.Core.Domain\GoArchUI.Core.Domain.csproj" />
     <ProjectReference Include="..\GoArchUI.Core.Infra\GoArchUI.Core.Infra.csproj" />
+    <ProjectReference Include="..\GoArchUI.Core.Jobs\GoArchUI.Core.Jobs.csproj" />
   </ItemGroup>
 
 </Project>

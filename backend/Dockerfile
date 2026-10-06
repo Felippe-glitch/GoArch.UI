@@ -3,7 +3,7 @@
 # =========================================================================
 # Stage 1 — build
 # Restores and publishes GoArchUI.Core.Api (and everything it references:
-# App, Domain, Infra, IoC, CrossCutting) in the .NET 10 SDK image.
+# App, Domain, Infra, IoC, Jobs, CrossCutting) in the .NET 10 SDK image.
 # =========================================================================
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
@@ -17,6 +17,7 @@ COPY GoArchUI.Core.App/GoArchUI.Core.App.csproj GoArchUI.Core.App/
 COPY GoArchUI.Core.Domain/GoArchUI.Core.Domain.csproj GoArchUI.Core.Domain/
 COPY GoArchUI.Core.Infra/GoArchUI.Core.Infra.csproj GoArchUI.Core.Infra/
 COPY GoArchUI.Core.IoC/GoArchUI.Core.IoC.csproj GoArchUI.Core.IoC/
+COPY GoArchUI.Core.Jobs/GoArchUI.Core.Jobs.csproj GoArchUI.Core.Jobs/
 COPY GoArchUI.Core.CrossCutting/GoArchUI.CrossCutting.csproj GoArchUI.Core.CrossCutting/
 
 RUN dotnet restore GoArchUI.Core.Api/GoArchUI.Core.Api.csproj
@@ -27,6 +28,7 @@ COPY GoArchUI.Core.App/ GoArchUI.Core.App/
 COPY GoArchUI.Core.Domain/ GoArchUI.Core.Domain/
 COPY GoArchUI.Core.Infra/ GoArchUI.Core.Infra/
 COPY GoArchUI.Core.IoC/ GoArchUI.Core.IoC/
+COPY GoArchUI.Core.Jobs/ GoArchUI.Core.Jobs/
 COPY GoArchUI.Core.CrossCutting/ GoArchUI.Core.CrossCutting/
 
 RUN dotnet publish GoArchUI.Core.Api/GoArchUI.Core.Api.csproj \

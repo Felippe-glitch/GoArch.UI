@@ -7,6 +7,7 @@ using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.UserSessions.Entity;
 using GoArchUI.Core.Domain.UserSettings.Entity;
 using GoArchUI.Core.Infra.Common.Converters;
+using GoArchUI.Core.Infra.Emails.Entity;
 using GoArchUI.Core.Infra.Settings;
 
 namespace GoArchUI.Core.Infra;
@@ -19,6 +20,7 @@ public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, Post
     public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
+    public DbSet<OutboxEmail> EmailOutbox => Set<OutboxEmail>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

@@ -37,6 +37,13 @@ services:
       Databases__Cassandra__Keyspace: goarch
       Databases__Cassandra__Username: goarch
       Databases__Cassandra__Password: "1234"
+
+      # --- E-mail (binds onto Email in appsettings) ---
+      # Relayed to the Mailpit catcher below: nothing leaves the machine, and every
+      # message shows up in its web inbox at http://localhost:8025.
+      Email__Smtp__Host: mailpit
+      Email__Smtp__Port: 1025
+      Email__Smtp__Security: None
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,6 +51,20 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      mailpit:
+        condition: service_started
+    networks:
+      - goarchui-core-net
+    restart: unless-stopped
+
+  # Development SMTP server: accepts any message and delivers none. 1025 is SMTP,
+  # 8025 the web inbox. Never used in production, where Email:Smtp points at a real relay.
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: goarchui-core-mailpit
+    ports:
+      - "1025:1025"
+      - "8025:8025"
     networks:
       - goarchui-core-net
     restart: unless-stopped

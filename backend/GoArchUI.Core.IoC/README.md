@@ -75,6 +75,17 @@ Allowed origins (`Cors:AllowedOrigins`) accept **two formats**, useful for deplo
 The trailing slash is stripped automatically (a CORS origin can't end in `/`). If **no** origin is
 configured, the browser blocks cross-origin calls — check the env var in that environment.
 
+## E-mail and jobs (`AddEmail`, `AddJobs`)
+
+- `AddEmail` (called by `AddInfra`) binds the `Email` section and picks the sender:
+  `Email:Smtp:Host` set → `SmtpEmailSender`; empty in **Development** → `LogEmailSender` (e-mails
+  go to the log); empty anywhere else → **startup fails**. `IEmailQueue` → `EmailOutbox` is
+  `Scoped`, so queued e-mails share the request's `DbContext` and transaction.
+- `AddApplication` binds `Frontend:BaseUrl` with `ValidateOnStart`: e-mail links are built from
+  it, so a missing or relative URL stops the API at startup instead of mailing broken links.
+- `AddJobs` registers the background jobs from `GoArchUI.Core.Jobs` as hosted services, running
+  inside the API process (see that project's README).
+
 ## Rules
 - Every new dependency gets registered here (otherwise DI fails at runtime).
 - Secrets (DB, JWT) come from env vars/`appsettings.*` — **never** hardcode them.

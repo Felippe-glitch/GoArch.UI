@@ -27,6 +27,7 @@ public class UserServiceTests
         _repository.GetByUsernameAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetBySessionTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetByEmailVerificationTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetWithActiveSessionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
 
         // Deterministic stand-in for BCrypt: "hashed:" + password.
@@ -62,8 +63,11 @@ public class UserServiceTests
             Role = UserRoleEnum.Admin,
         };
 
-        User user = await _service.Register(command, Ct);
+        RegistrationResult result = await _service.Register(command, Ct);
+        User user = result.User;
 
+        Assert.True(result.IsNewAccount);
+        Assert.False(user.EmailVerified);
         Assert.Equal("alice", user.Username);
         Assert.Equal("Alice Silva", user.DisplayName);
         Assert.Equal("alice@example.com", user.Email);
@@ -77,9 +81,9 @@ public class UserServiceTests
     [Fact]
     public async Task Register_WithoutRole_CreatesRegularUser()
     {
-        User user = await _service.Register(ValidRegistration(), Ct);
+        RegistrationResult result = await _service.Register(ValidRegistration(), Ct);
 
-        Assert.Equal(UserRoleEnum.User, user.Role);
+        Assert.Equal(UserRoleEnum.User, result.User.Role);
     }
 
     [Fact]
@@ -96,15 +100,18 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task Register_WhenEmailIsTaken_ThrowsBusinessRuleException()
+    public async Task Register_WhenEmailIsTaken_ReturnsTheOwnerWithoutCreatingAnything()
     {
-        _repository.GetByEmailAsync("alice@example.com", Arg.Any<CancellationToken>()).Returns(Task.FromResult(UserFactory.Create()));
+        User owner = UserFactory.Create(username: "alice-original");
+        _repository.GetByEmailAsync("alice@example.com", Arg.Any<CancellationToken>()).Returns(Task.FromResult(owner));
 
-        BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => _service.Register(ValidRegistration(), Ct));
+        RegistrationResult result = await _service.Register(ValidRegistration(), Ct);
 
-        Assert.Equal("A user with this email already exists.", exception.Message);
+        Assert.False(result.IsNewAccount);
+        Assert.Same(owner, result.User);
         await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+        // Equal timing: BCrypt runs even though nothing will be stored.
+        _passwordHasher.Received(1).Hash(UserFactory.Password);
     }
 
     [Theory]
@@ -143,9 +150,64 @@ public class UserServiceTests
     {
         string password = string.Concat(Enumerable.Repeat(character, count));
 
-        User user = await _service.Register(ValidRegistration() with { Password = password }, Ct);
+        RegistrationResult result = await _service.Register(ValidRegistration() with { Password = password }, Ct);
 
-        Assert.Equal($"hashed:{password}", user.PasswordHash);
+        Assert.Equal($"hashed:{password}", result.User.PasswordHash);
+    }
+
+    private User GivenUserWithVerificationToken(string tokenHash, DateTime issuedAt)
+    {
+        User user = UserFactory.Create();
+        user.IssueEmailVerificationToken(tokenHash, issuedAt.AddHours(24), issuedAt);
+        _repository.GetByEmailVerificationTokenHashAsync(tokenHash, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        return user;
+    }
+
+    [Fact]
+    public async Task VerifyEmail_WithValidToken_VerifiesTheEmailAndConsumesTheToken()
+    {
+        DateTime now = DateTime.UtcNow;
+        User user = GivenUserWithVerificationToken("token-hash", now);
+
+        await _service.VerifyEmail("token-hash", now.AddMinutes(10), Ct);
+
+        Assert.True(user.EmailVerified);
+        Assert.Equal(now.AddMinutes(10), Assert.Single(user.EmailVerificationTokens).UsedAt);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_WithUnknownToken_ThrowsBusinessRuleException()
+    {
+        BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _service.VerifyEmail("unknown-hash", DateTime.UtcNow, Ct));
+
+        Assert.Equal("Invalid or expired verification link.", exception.Message);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_WithExpiredToken_ThrowsAndLeavesEmailUnverified()
+    {
+        DateTime now = DateTime.UtcNow;
+        User user = GivenUserWithVerificationToken("token-hash", now);
+
+        BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _service.VerifyEmail("token-hash", now.AddHours(24), Ct));
+
+        Assert.Equal("Invalid or expired verification link.", exception.Message);
+        Assert.False(user.EmailVerified);
+    }
+
+    [Fact]
+    public async Task VerifyEmail_WithAlreadyUsedToken_ThrowsBusinessRuleException()
+    {
+        DateTime now = DateTime.UtcNow;
+        GivenUserWithVerificationToken("token-hash", now);
+        await _service.VerifyEmail("token-hash", now, Ct);
+
+        BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => _service.VerifyEmail("token-hash", now.AddMinutes(1), Ct));
+
+        Assert.Equal("Invalid or expired verification link.", exception.Message);
     }
 
     [Fact]
@@ -367,9 +429,13 @@ public class UserServiceTests
     private Task<User> Authenticate(string login, string password)
         => _service.Authenticate(login, password, MaxFailedAttempts, LockoutDuration, DateTime.UtcNow, Ct);
 
-    private User GivenUserWithLogin(User? user = null)
+    /// <summary>A user that can sign in: login requires a confirmed e-mail unless the test says otherwise.</summary>
+    private User GivenUserWithLogin(User? user = null, bool emailVerified = true)
     {
         user ??= UserFactory.Create();
+        if (emailVerified)
+            user.VerifyEmail();
+
         _repository.GetByEmailAsync(user.Email, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
         _repository.GetByUsernameAsync(user.Username, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
         return user;
@@ -483,6 +549,20 @@ public class UserServiceTests
 
         Assert.Equal("Invalid credentials.", exception.Message);
         Assert.Null(user.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task Authenticate_WhenEmailIsNotVerified_RejectsTheRightPasswordLikeAWrongOne()
+    {
+        User user = GivenUserWithLogin(emailVerified: false);
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => Authenticate("alice", UserFactory.Password));
+
+        // Same message as a wrong password: "confirm your e-mail" would reveal that the account exists.
+        Assert.Equal("Invalid credentials.", exception.Message);
+        Assert.Null(user.LastLoginAt);
+        Assert.Equal(0, user.FailedLoginCount);
     }
 
     [Fact]

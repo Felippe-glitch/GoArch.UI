@@ -9,7 +9,9 @@ namespace GoArchUI.Core.App.Users.Service.Interface;
 
 public interface IUserAppService
 {
-    Task<UserResponse> RegisterAsync(RegisterUserRequest request, CancellationToken cancellationToken);
+    /// <summary>Returns nothing on purpose: the caller must answer the same whether or not the e-mail was taken.</summary>
+    Task RegisterAsync(RegisterUserRequest request, CancellationToken cancellationToken);
+    Task VerifyEmailAsync(VerifyEmailRequest request, CancellationToken cancellationToken);
     Task<UserResponse> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<PaginatedResponse<UserResponse>> ListAsync(ListUsersRequest request, CancellationToken cancellationToken);
     Task<UserResponse> EditAsync(Guid id, EditUserRequest request, CancellationToken cancellationToken);
