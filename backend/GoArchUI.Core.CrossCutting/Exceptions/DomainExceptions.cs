@@ -14,6 +14,13 @@ namespace GoArchUI.Core.CrossCutting.Exceptions
     public class BusinessRuleException(string rule) : Exception($"{rule}"){}
 
     /// <summary>
+    /// Another request changed the same data between this one reading and saving it, so the save
+    /// was refused instead of overwriting that change. Retrying from scratch reads the new state.
+    /// </summary>
+    public class ConcurrencyConflictException(Exception inner)
+        : Exception("The data was changed by another request. Try again.", inner){}
+
+    /// <summary>
     /// An external sign-in brought an e-mail that a local account holds but never confirmed. Linking
     /// would hand that account to whoever registered it (pre-account takeover), so the sign-in is
     /// refused. A distinct type so the caller can tell it apart from every other rule violation.

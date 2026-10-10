@@ -146,7 +146,9 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 
         if (!passwordHasher.Verify(password, user.PasswordHash))
         {
-            user.RegisterFailedLogin(maxFailedAttempts, lockoutDuration, utcNow);
+            // Straight to the database, atomically: the count loaded above may already be stale if
+            // other guesses for this account are running in parallel.
+            await userRepository.RegisterFailedLoginAsync(user.Id, maxFailedAttempts, lockoutDuration, utcNow, cancellationToken);
             throw InvalidCredentials();
         }
 

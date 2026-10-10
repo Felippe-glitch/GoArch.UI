@@ -17,4 +17,15 @@ internal static class UserFactory
         string? passwordHash = PasswordHash,
         UserRoleEnum role = UserRoleEnum.User)
         => new(username, displayName, email, passwordHash, role);
+
+    /// <summary>
+    /// Failed-login state as loaded from the database. Only <c>IUserRepository.RegisterFailedLoginAsync</c>
+    /// writes it (atomically, in SQL), so the entity has no method to set it.
+    /// </summary>
+    public static User WithLoginFailures(this User user, int failedLoginCount, DateTime? lockoutEnd)
+    {
+        typeof(User).GetProperty(nameof(User.FailedLoginCount))!.SetValue(user, failedLoginCount);
+        typeof(User).GetProperty(nameof(User.LockoutEnd))!.SetValue(user, lockoutEnd);
+        return user;
+    }
 }

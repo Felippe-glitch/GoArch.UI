@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
@@ -12,7 +13,7 @@ using GoArchUI.Core.Infra.Settings;
 
 namespace GoArchUI.Core.Infra;
 
-public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, PostgreSqlSettings? settings = null) : DbContext(options)
+public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, PostgreSqlSettings? settings = null) : DbContext(options), IDataProtectionKeyContext
 {
     public DbSet<User> Users => Set<User>();
     public DbSet<UserIdentity> UserIdentities => Set<UserIdentity>();
@@ -21,6 +22,8 @@ public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, Post
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
     public DbSet<OutboxEmail> EmailOutbox => Set<OutboxEmail>();
+    /// <summary>ASP.NET Data Protection key ring, shared by every API instance (see DataProtectionKeyConfiguration).</summary>
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

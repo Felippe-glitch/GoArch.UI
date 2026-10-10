@@ -35,14 +35,14 @@ public class AuthAppService(
     {
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
 
-        User user = await CommitEvenIfRejectedAsync(
-            () => userService.Authenticate(
-                request.Login,
-                request.Password,
-                _lockout.LockoutAttempts,
-                TimeSpan.FromMinutes(_lockout.LockoutMinutes),
-                now,
-                cancellationToken),
+        // A wrong password is counted by Authenticate itself (atomically, in the database), so a
+        // rejection has nothing left to commit.
+        User user = await userService.Authenticate(
+            request.Login,
+            request.Password,
+            _lockout.LockoutAttempts,
+            TimeSpan.FromMinutes(_lockout.LockoutMinutes),
+            now,
             cancellationToken);
 
         return await IssueTokensAsync(user, client, now, cancellationToken);
@@ -55,9 +55,7 @@ public class AuthAppService(
 
         try
         {
-            user = await CommitEvenIfRejectedAsync(
-                () => userService.ConsumeSession(OpaqueToken.Hash(refreshToken), now, cancellationToken),
-                cancellationToken);
+            user = await ConsumeSessionAsync(OpaqueToken.Hash(refreshToken), now, cancellationToken);
         }
         catch (RefreshTokenReuseException ex)
         {
@@ -65,7 +63,18 @@ public class AuthAppService(
             throw;
         }
 
-        return await IssueTokensAsync(user, client, now, cancellationToken);
+        try
+        {
+            return await IssueTokensAsync(user, client, now, cancellationToken);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            // Another request revoked this session first (a parallel refresh with the same token, or a
+            // logout). Only one of them may get the replacement session; this one gets the same 401
+            // as any spent token. Not escalated to reuse: two tabs refreshing at once look the same.
+            logger.LogWarning("Concurrent refresh with the same token for user {UserId}; this one was refused.", user.Id);
+            throw new UnauthorizedAccessException("Invalid or expired session.");
+        }
     }
 
     public async Task LogoutAsync(string refreshToken, CancellationToken cancellationToken)
@@ -102,9 +111,28 @@ public class AuthAppService(
     }
 
     /// <summary>
-    /// Runs a domain check that may reject the request after changing the user (a failed attempt
-    /// counted, sessions revoked). Those changes must outlive the rejection, so they are committed
-    /// before the exception propagates.
+    /// The session check, whose rejections are committed. One of them, a reused token revoking every
+    /// session, may collide with another request saving one of those sessions; the whole commit is
+    /// then refused. That revocation must not be lost, so the check runs once more on fresh data.
+    /// </summary>
+    private async Task<User> ConsumeSessionAsync(string refreshTokenHash, DateTime now, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await CommitEvenIfRejectedAsync(
+                () => userService.ConsumeSession(refreshTokenHash, now, cancellationToken), cancellationToken);
+        }
+        catch (ConcurrencyConflictException)
+        {
+            unitOfWork.Discard();
+            return await CommitEvenIfRejectedAsync(
+                () => userService.ConsumeSession(refreshTokenHash, now, cancellationToken), cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Runs a domain check that may reject the request after changing the user (sessions revoked).
+    /// Those changes must outlive the rejection, so they are committed before the exception propagates.
     /// </summary>
     private async Task<User> CommitEvenIfRejectedAsync(Func<Task<User>> check, CancellationToken cancellationToken)
     {

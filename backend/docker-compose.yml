@@ -24,9 +24,8 @@ services:
       Databases__PostgreSql__Schema: public
 
       # --- Redis ---
-      # Not consumed by the app yet (no IDistributedCache/StackExchange.Redis
-      # wiring in GoArchUI.Core.IoC as of this writing) — provided here so the
-      # container is reachable at Host=redis the moment that wiring is added.
+      # Shared rate limit counters (RedisConfig + RateLimitConfig). The API also runs
+      # without it (in-memory counters) and keeps serving if it goes down (fail-open).
       ConnectionStrings__Redis: redis:6379
 
       # --- Cassandra (binds onto Databases:Cassandra in appsettings) ---

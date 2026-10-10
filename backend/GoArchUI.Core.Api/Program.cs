@@ -33,17 +33,6 @@ builder.Services
         options.JsonSerializerOptions.Converters.Add(
             new System.Text.Json.Serialization.JsonStringEnumConverter()));
 
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("Local", policy =>
-    {
-        policy
-            .AllowAnyOrigin()
-            .AllowAnyHeader()
-            .AllowAnyMethod();
-    });
-});
-
 var app = builder.Build();
 
 // Must run first: it rewrites RemoteIpAddress/Scheme from X-Forwarded-*, so everything below
@@ -52,6 +41,14 @@ app.UseForwardedHeaders();
 app.UseSecurityHeaders(app.Environment);
 app.UseSerilogRequestLogging();
 app.UseExceptionHandler();
+
+if (!app.Environment.IsDevelopment())
+{
+    // Tells browsers to use only https for this host from now on, so a later http link or a
+    // network attacker can't downgrade them. Sent only on https responses (the proxy's scheme,
+    // restored by UseForwardedHeaders).
+    app.UseHsts();
+}
 
 if (app.Environment.IsDevelopment())
 {
@@ -65,7 +62,7 @@ if (app.Environment.IsDevelopment())
     app.UseApiDocumentation(configuration);
 }
 
-app.UseCors("Local");
+app.UseCors(CorsConfig.PolicyName);
 app.UseRateLimiter();
 app.UseRequestTimeouts();
 app.UseAuthentication();

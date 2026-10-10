@@ -16,6 +16,14 @@ public interface IUserRepository : IGenericRepository<User>
     /// <summary>Owner of the verification token with this hash, with that token loaded (even if used or expired).</summary>
     Task<User> GetByEmailVerificationTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Counts a failed login and, on reaching <paramref name="maxAttempts"/>, locks the account for
+    /// <paramref name="lockoutDuration"/> and resets the count for the next round. Written to the
+    /// database immediately and atomically, outside the unit of work: parallel wrong guesses must
+    /// each count, which loading the user, changing it and saving it would not guarantee.
+    /// </summary>
+    Task RegisterFailedLoginAsync(Guid userId, int maxAttempts, TimeSpan lockoutDuration, DateTime utcNow, CancellationToken cancellationToken);
+
     Task<PaginatedResult<User>> FilterAsync(ListUsersFilter filters, CancellationToken cancellationToken)
         => FilterAsync(filters, page: 1, pageSize: 10, sortBy: "CreatedAt", sortDirection: SortDirectionEnum.Ascending, cancellationToken);
 

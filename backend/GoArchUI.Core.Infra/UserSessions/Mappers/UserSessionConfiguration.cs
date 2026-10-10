@@ -44,6 +44,16 @@ public class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
         builder.Property(s => s.RevokedAt)
             .HasColumnName("revoked_at");
 
+        // Concurrency token on PostgreSQL's system column xmin (changes on every UPDATE), as a shadow
+        // property so the domain doesn't carry it. Two refreshes presenting the same token both read
+        // the session as active; without this, both would revoke it and get a valid new session,
+        // and the reuse detection would never fire. With it, the second save is refused.
+        builder.Property<uint>("xmin")
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
         builder.HasIndex(s => s.RefreshTokenHash).IsUnique();
 
         builder.Ignore(s => s.IsRevoked);

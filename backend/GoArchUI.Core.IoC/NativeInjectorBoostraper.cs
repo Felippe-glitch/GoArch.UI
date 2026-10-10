@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,12 +18,14 @@ using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Service;
 using GoArchUI.Core.Domain.UserSettings.Interfaces.Service;
 using GoArchUI.Core.Domain.UserSettings.Service;
+using GoArchUI.Core.Infra;
 using GoArchUI.Core.Infra.Common;
 using GoArchUI.Core.Infra.Emails;
 using GoArchUI.Core.Infra.Settings;
 using GoArchUI.Core.Infra.Users.Repository;
 using GoArchUI.Core.IoC.Config;
 using GoArchUI.Core.IoC.Config.Auth;
+using GoArchUI.Core.IoC.Config.Cache;
 using GoArchUI.Core.IoC.Config.Database;
 using GoArchUI.Core.Jobs.Emails;
 
@@ -39,6 +42,7 @@ public static class NativeInjectorBoostraper
                 .AddCustomMapster()
                 .AddCustomCors(configuration)
                 .AddInfra(configuration, environment)
+                .AddRedis(configuration)
                 .AddApplication(configuration)
                 .AddJwtAuth(configuration)
                 .AddDomain()
@@ -76,6 +80,13 @@ public static class NativeInjectorBoostraper
     {
         services.AddPostgreSqlContext(configuration, environment);
         services.AddCassandra(configuration);
+
+        // The default key ring lives in the container's file system: lost on every deploy and not
+        // shared between instances, so an OAuth login started on one instance (or before a deploy)
+        // could not be finished on another. The application name keeps every instance on one ring.
+        services.AddDataProtection()
+            .SetApplicationName("GoArchUI")
+            .PersistKeysToDbContext<GoArchUIDbContext>();
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddEmail(configuration, environment);
