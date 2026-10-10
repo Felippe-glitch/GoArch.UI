@@ -40,7 +40,8 @@ public static class AdminSeeder
                 return;
             }
 
-            User admin = await userService.Register(new RegisterUserCommand
+            // The table is empty, so the e-mail cannot be taken: this always creates the account.
+            User admin = (await userService.Register(new RegisterUserCommand
             {
                 Username = username,
                 DisplayName = string.IsNullOrWhiteSpace(displayName) ? username : displayName,
@@ -48,7 +49,7 @@ public static class AdminSeeder
                 // Plain text on purpose: UserService.Register hashes it.
                 Password = password,
                 Role = UserRoleEnum.Admin,
-            }, cancellationToken);
+            }, cancellationToken)).User;
 
             // The seed's email is trusted configuration, not user input awaiting confirmation.
             admin.VerifyEmail();

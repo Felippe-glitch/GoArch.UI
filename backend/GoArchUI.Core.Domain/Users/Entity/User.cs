@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
@@ -39,6 +41,12 @@ public class User
     public const int DisplayNameMaxLength = 100;
     public const int EmailMaxLength = 255;
     public const int PasswordHashMaxLength = 255;
+    public const int PasswordMinLength = 8;
+    /// <summary>BCrypt ignores everything past the 72nd byte, so a longer password would only look stronger.</summary>
+    public const int PasswordMaxBytes = 72;
+
+    /// <summary>Shared with the request DTOs so the API rejects the same usernames the domain does.</summary>
+    public const string UsernamePattern = @"^[a-zA-Z0-9]+([-_][a-zA-Z0-9]+)*$";
 
     private readonly List<UserIdentity> _identities = [];
     private readonly List<UserSession> _sessions = [];
@@ -81,7 +89,7 @@ public class User
     /// - Cannot contain consecutive hyphens or underscores.
     /// </summary>
     private static readonly Regex UsernameRegex = new Regex(
-        @"^[a-zA-Z0-9]+([-_][a-zA-Z0-9]+)*$",
+        UsernamePattern,
         RegexOptions.Compiled
     );
 
@@ -99,6 +107,55 @@ public class User
         @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
         RegexOptions.Compiled
     );
+
+    /// <summary>Runs of characters a username cannot hold; each run becomes a single separator.</summary>
+    private static readonly Regex UsernameInvalidRunRegex = new Regex(
+        @"[^a-z0-9-]+",
+        RegexOptions.Compiled
+    );
+
+    /// <summary>Consecutive separators, which <see cref="UsernameRegex"/> rejects.</summary>
+    private static readonly Regex UsernameSeparatorRunRegex = new Regex(
+        @"[-_]{2,}",
+        RegexOptions.Compiled
+    );
+
+    /// <summary>
+    /// Turns free text (a provider login, the local part of an email) into a username that
+    /// <see cref="SetUsername"/> accepts, at most <see cref="UsernameMaxLength"/> minus
+    /// <paramref name="reservedLength"/> characters long so a numeric suffix still fits.
+    /// Returns null when nothing usable is left (e.g. a seed made only of symbols).
+    /// </summary>
+    public static string ToUsernameCandidate(string seed, int reservedLength = 0)
+    {
+        if (reservedLength < 0 || reservedLength >= UsernameMaxLength)
+            throw new ArgumentOutOfRangeException(nameof(reservedLength));
+        string decomposed = NormalizeUsername(seed).Normalize(NormalizationForm.FormD);
+        string withoutAccents = new(decomposed
+            .Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark)
+            .ToArray());
+
+        string candidate = UsernameInvalidRunRegex.Replace(withoutAccents, "_");
+        candidate = UsernameSeparatorRunRegex.Replace(candidate, "_").Trim('-', '_');
+
+        int maxLength = UsernameMaxLength - reservedLength;
+        if (candidate.Length > maxLength)
+            candidate = candidate[..maxLength].TrimEnd('-', '_');
+
+        return candidate.Length == 0 ? null : candidate;
+    }
+
+    /// <summary>
+    /// Whether <see cref="SetDisplayName"/> would accept the value. Lets callers holding text they
+    /// don't control (a provider profile name) pick a fallback instead of failing.
+    /// </summary>
+    public static bool IsValidDisplayName(string displayName)
+    {
+        string trimmed = (displayName ?? string.Empty).Trim();
+        return trimmed.Length > 0
+               && trimmed.Length <= DisplayNameMaxLength
+               && DisplayNameRegex.IsMatch(trimmed);
+    }
 
     public virtual void SetUsername(string username)
     {
@@ -233,9 +290,12 @@ public class User
         return identity;
     }
 
-    public virtual UserSession StartSession(string refreshTokenHash, DateTime expiresAt, IPAddress ipAddress = null, string userAgent = null)
+    public virtual UserIdentity FindIdentity(AuthProviderEnum provider, string providerUserId)
+        => _identities.SingleOrDefault(i => i.Provider == provider && i.ProviderUserId == providerUserId);
+
+    public virtual UserSession StartSession(string refreshTokenHash, DateTime expiresAt, DateTime utcNow, IPAddress ipAddress = null, string userAgent = null)
     {
-        UserSession session = new(Id, refreshTokenHash, expiresAt, ipAddress, userAgent);
+        UserSession session = new(Id, refreshTokenHash, expiresAt, utcNow, ipAddress, userAgent);
         _sessions.Add(session);
         return session;
     }
@@ -253,12 +313,15 @@ public class User
         return _sessions.SingleOrDefault(x => x.RefreshTokenHash == refreshTokenHash);
     }
     
-    public virtual EmailVerificationToken IssueEmailVerificationToken(string tokenHash, DateTime expiresAt)
+    public virtual EmailVerificationToken IssueEmailVerificationToken(string tokenHash, DateTime expiresAt, DateTime utcNow)
     {
-        EmailVerificationToken token = new(Id, tokenHash, expiresAt);
+        EmailVerificationToken token = new(Id, tokenHash, expiresAt, utcNow);
         _emailVerificationTokens.Add(token);
         return token;
     }
+
+    public virtual EmailVerificationToken FindEmailVerificationToken(string tokenHash)
+        => _emailVerificationTokens.SingleOrDefault(t => t.TokenHash == tokenHash);
 
     public virtual PasswordResetToken IssuePasswordResetToken(string tokenHash, DateTime expiresAt)
     {

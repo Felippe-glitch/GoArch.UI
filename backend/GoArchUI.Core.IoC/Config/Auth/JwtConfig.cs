@@ -6,7 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 
-using GoArchUI.Core.App.Auth;
+using GoArchUI.Core.App.Auth.Settings;
 
 namespace GoArchUI.Core.IoC.Config.Auth;
 
@@ -64,7 +64,8 @@ public static class JwtConfig
                         return Task.CompletedTask;
                     }
                 };
-            });
+            })
+            .AddExternalProviders(configuration);
 
         services.AddAuthorization(options =>
         {

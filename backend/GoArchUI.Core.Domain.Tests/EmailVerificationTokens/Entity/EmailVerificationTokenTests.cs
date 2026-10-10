@@ -7,24 +7,38 @@ namespace GoArchUI.Core.Domain.Tests.EmailVerificationTokens.Entity;
 
 public class EmailVerificationTokenTests
 {
+    private static EmailVerificationToken IssueValidToken(DateTime now)
+        => UserFactory.Create().IssueEmailVerificationToken("token-hash", now.AddHours(24), now);
+
     [Fact]
     public void Issue_CreatesValidToken()
     {
         User user = UserFactory.Create();
-        DateTime expiresAt = DateTime.UtcNow.AddHours(24);
-        DateTime before = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
+        DateTime expiresAt = now.AddHours(24);
 
-        EmailVerificationToken token = user.IssueEmailVerificationToken("token-hash", expiresAt);
+        EmailVerificationToken token = user.IssueEmailVerificationToken("token-hash", expiresAt, now);
 
         Assert.Equal(7, token.Id.Version);
         Assert.Equal(user.Id, token.UserId);
         Assert.Equal("token-hash", token.TokenHash);
         Assert.Equal(expiresAt, token.ExpiresAt);
-        Assert.InRange(token.CreatedAt, before, DateTime.UtcNow);
+        Assert.Equal(now, token.CreatedAt);
         Assert.Null(token.UsedAt);
         Assert.False(token.IsUsed);
-        Assert.True(token.IsValid(DateTime.UtcNow));
+        Assert.True(token.IsValid(now));
         Assert.Same(token, Assert.Single(user.EmailVerificationTokens));
+    }
+
+    [Fact]
+    public void Issue_FollowsTheCallerClockNotTheMachineClock()
+    {
+        DateTime now = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        EmailVerificationToken token = IssueValidToken(now);
+
+        Assert.Equal(now, token.CreatedAt);
+        Assert.True(token.IsValid(now));
     }
 
     [Theory]
@@ -34,8 +48,9 @@ public class EmailVerificationTokenTests
     public void Issue_WithoutTokenHash_ThrowsArgumentException(string? tokenHash)
     {
         User user = UserFactory.Create();
+        DateTime now = DateTime.UtcNow;
 
-        Assert.Throws<ArgumentException>(() => user.IssueEmailVerificationToken(tokenHash, DateTime.UtcNow.AddHours(24)));
+        Assert.Throws<ArgumentException>(() => user.IssueEmailVerificationToken(tokenHash, now.AddHours(24), now));
         Assert.Empty(user.EmailVerificationTokens);
     }
 
@@ -44,23 +59,25 @@ public class EmailVerificationTokenTests
     {
         User user = UserFactory.Create();
         string tokenHash = new('h', EmailVerificationToken.TokenHashMaxLength + 1);
+        DateTime now = DateTime.UtcNow;
 
-        Assert.Throws<ArgumentException>(() => user.IssueEmailVerificationToken(tokenHash, DateTime.UtcNow.AddHours(24)));
+        Assert.Throws<ArgumentException>(() => user.IssueEmailVerificationToken(tokenHash, now.AddHours(24), now));
     }
 
     [Fact]
     public void Issue_WithExpirationInThePast_ThrowsArgumentException()
     {
         User user = UserFactory.Create();
+        DateTime now = DateTime.UtcNow;
 
-        Assert.Throws<ArgumentException>(() => user.IssueEmailVerificationToken("token-hash", DateTime.UtcNow.AddMinutes(-1)));
+        Assert.Throws<ArgumentException>(() => user.IssueEmailVerificationToken("token-hash", now.AddMinutes(-1), now));
         Assert.Empty(user.EmailVerificationTokens);
     }
 
     [Fact]
     public void IsValid_ReturnsFalseFromExpirationOnwards()
     {
-        EmailVerificationToken token = UserFactory.Create().IssueEmailVerificationToken("token-hash", DateTime.UtcNow.AddHours(24));
+        EmailVerificationToken token = IssueValidToken(DateTime.UtcNow);
 
         Assert.True(token.IsValid(token.ExpiresAt.AddTicks(-1)));
         Assert.False(token.IsValid(token.ExpiresAt));
@@ -69,27 +86,36 @@ public class EmailVerificationTokenTests
     [Fact]
     public void MarkAsUsed_ConsumesToken()
     {
-        EmailVerificationToken token = UserFactory.Create().IssueEmailVerificationToken("token-hash", DateTime.UtcNow.AddHours(24));
-        DateTime before = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
+        EmailVerificationToken token = IssueValidToken(now);
+        DateTime usedAt = now.AddMinutes(5);
 
-        token.MarkAsUsed();
+        token.MarkAsUsed(usedAt);
 
         Assert.True(token.IsUsed);
-        Assert.NotNull(token.UsedAt);
-        Assert.InRange(token.UsedAt.Value, before, DateTime.UtcNow);
-        Assert.False(token.IsValid(DateTime.UtcNow));
+        Assert.Equal(usedAt, token.UsedAt);
+        Assert.False(token.IsValid(usedAt));
     }
 
     [Fact]
     public void MarkAsUsed_WhenAlreadyUsed_ThrowsBusinessRuleException()
     {
-        EmailVerificationToken token = UserFactory.Create().IssueEmailVerificationToken("token-hash", DateTime.UtcNow.AddHours(24));
-        token.MarkAsUsed();
-        DateTime? usedAt = token.UsedAt;
+        DateTime now = DateTime.UtcNow;
+        EmailVerificationToken token = IssueValidToken(now);
+        token.MarkAsUsed(now);
 
-        BusinessRuleException exception = Assert.Throws<BusinessRuleException>(token.MarkAsUsed);
+        BusinessRuleException exception = Assert.Throws<BusinessRuleException>(() => token.MarkAsUsed(now.AddMinutes(1)));
 
         Assert.Equal("Token is expired or has already been used.", exception.Message);
-        Assert.Equal(usedAt, token.UsedAt);
+        Assert.Equal(now, token.UsedAt);
+    }
+
+    [Fact]
+    public void MarkAsUsed_WhenExpired_ThrowsBusinessRuleException()
+    {
+        EmailVerificationToken token = IssueValidToken(DateTime.UtcNow);
+
+        Assert.Throws<BusinessRuleException>(() => token.MarkAsUsed(token.ExpiresAt));
+        Assert.Null(token.UsedAt);
     }
 }

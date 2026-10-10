@@ -108,6 +108,61 @@ public class UserTests
     }
 
     [Theory]
+    [InlineData("Octocat", "octocat")]
+    [InlineData("joao-silva", "joao-silva")]
+    [InlineData("joao.silva", "joao_silva")]
+    [InlineData("maria..souza", "maria_souza")]
+    [InlineData("ali--ce", "ali_ce")]
+    [InlineData("user+tag", "user_tag")]
+    [InlineData("-john_", "john")]
+    [InlineData("João Conceição", "joao_conceicao")]
+    public void ToUsernameCandidate_ProducesUsernameAcceptedBySetUsername(string seed, string expected)
+    {
+        string candidate = User.ToUsernameCandidate(seed);
+        User user = UserFactory.Create();
+
+        user.SetUsername(candidate);
+
+        Assert.Equal(expected, candidate);
+        Assert.Equal(expected, user.Username);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("...")]
+    [InlineData("日本語")]
+    public void ToUsernameCandidate_WhenNothingUsableIsLeft_ReturnsNull(string seed)
+    {
+        Assert.Null(User.ToUsernameCandidate(seed));
+    }
+
+    [Fact]
+    public void ToUsernameCandidate_LeavesRoomForSuffix()
+    {
+        string candidate = User.ToUsernameCandidate(new string('a', 60), reservedLength: 4);
+
+        Assert.Equal(User.UsernameMaxLength - 4, candidate.Length);
+        UserFactory.Create().SetUsername(candidate + "1234");
+    }
+
+    [Fact]
+    public void ToUsernameCandidate_WhenTruncationEndsOnSeparator_TrimsIt()
+    {
+        // "aaa…a_b" cut at 46 characters would end with "_".
+        string candidate = User.ToUsernameCandidate(new string('a', 45) + ".b", reservedLength: 4);
+
+        Assert.Equal(new string('a', 45), candidate);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(User.UsernameMaxLength)]
+    public void ToUsernameCandidate_WithInvalidReservedLength_ThrowsArgumentOutOfRangeException(int reservedLength)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => User.ToUsernameCandidate("alice", reservedLength));
+    }
+
+    [Theory]
     [InlineData("Ana", "Ana")]
     [InlineData("  José da Silva  ", "José da Silva")]
     [InlineData("O'Brien", "O'Brien")]
@@ -569,9 +624,9 @@ public class UserTests
     {
         User user = UserFactory.Create();
         DateTime expiresAt = DateTime.UtcNow.AddDays(7);
-        user.StartSession("hash-1", expiresAt);
-        user.StartSession("hash-2", expiresAt);
-        user.StartSession("hash-3", expiresAt);
+        user.StartSession("hash-1", expiresAt, DateTime.UtcNow);
+        user.StartSession("hash-2", expiresAt, DateTime.UtcNow);
+        user.StartSession("hash-3", expiresAt, DateTime.UtcNow);
 
         user.RevokeAllSessions();
 
@@ -583,7 +638,7 @@ public class UserTests
     public void RevokeAllSessions_KeepsOriginalRevocationTimeOfAlreadyRevokedSessions()
     {
         User user = UserFactory.Create();
-        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         revoked.Revoke();
         DateTime? revokedAt = revoked.RevokedAt;
 
@@ -597,8 +652,8 @@ public class UserTests
     {
         User user = UserFactory.Create();
         DateTime expiresAt = DateTime.UtcNow.AddDays(7);
-        user.StartSession("hash-1", expiresAt);
-        UserSession expected = user.StartSession("hash-2", expiresAt);
+        user.StartSession("hash-1", expiresAt, DateTime.UtcNow);
+        UserSession expected = user.StartSession("hash-2", expiresAt, DateTime.UtcNow);
 
         Assert.Same(expected, user.FindSession("hash-2"));
     }
@@ -607,7 +662,7 @@ public class UserTests
     public void FindSession_WhenHashIsUnknown_ReturnsNull()
     {
         User user = UserFactory.Create();
-        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
 
         Assert.Null(user.FindSession("unknown-hash"));
     }
@@ -617,7 +672,7 @@ public class UserTests
     {
         // Refresh reuse detection depends on finding a session that was already revoked.
         User user = UserFactory.Create();
-        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7));
+        UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         revoked.Revoke();
 
         Assert.Same(revoked, user.FindSession("hash-1"));
@@ -658,5 +713,52 @@ public class UserTests
 
         Assert.Equal("Identity GitHub/12345 is already linked to this user.", exception.Message);
         Assert.Single(user.Identities);
+    }
+
+    [Fact]
+    public void FindIdentity_ReturnsTheIdentityOfThatProviderAndId()
+    {
+        User user = UserFactory.Create();
+        user.LinkIdentity(AuthProviderEnum.Google, "12345");
+        UserIdentity gitHub = user.LinkIdentity(AuthProviderEnum.GitHub, "12345");
+
+        Assert.Same(gitHub, user.FindIdentity(AuthProviderEnum.GitHub, "12345"));
+    }
+
+    [Fact]
+    public void FindIdentity_WhenNotLinked_ReturnsNull()
+    {
+        User user = UserFactory.Create();
+        user.LinkIdentity(AuthProviderEnum.GitHub, "12345");
+
+        Assert.Null(user.FindIdentity(AuthProviderEnum.GitHub, "99999"));
+        Assert.Null(user.FindIdentity(AuthProviderEnum.Google, "12345"));
+    }
+
+    [Theory]
+    [InlineData("Alice Silva")]
+    [InlineData("  José d'Ávila  ")]
+    [InlineData("J. R. R. Tolkien")]
+    public void IsValidDisplayName_AcceptsWhatSetDisplayNameAccepts(string displayName)
+    {
+        Assert.True(User.IsValidDisplayName(displayName));
+        UserFactory.Create().SetDisplayName(displayName);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("Alice 🚀")]
+    [InlineData("Alice (AS)")]
+    [InlineData("alice_silva")]
+    public void IsValidDisplayName_RejectsWithoutThrowing(string? displayName)
+    {
+        Assert.False(User.IsValidDisplayName(displayName));
+    }
+
+    [Fact]
+    public void IsValidDisplayName_RejectsOverMaximumLength()
+    {
+        Assert.False(User.IsValidDisplayName(new string('a', User.DisplayNameMaxLength + 1)));
     }
 }

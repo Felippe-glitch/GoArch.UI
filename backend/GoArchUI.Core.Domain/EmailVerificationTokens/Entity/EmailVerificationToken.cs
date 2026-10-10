@@ -16,7 +16,7 @@ public class EmailVerificationToken
     
     protected EmailVerificationToken() { }
 
-    internal EmailVerificationToken(Guid userId, string tokenHash, DateTime expiresAt)
+    internal EmailVerificationToken(Guid userId, string tokenHash, DateTime expiresAt, DateTime utcNow)
     {
         if (string.IsNullOrWhiteSpace(tokenHash) || tokenHash.Length > TokenHashMaxLength)
             throw new ArgumentException("Invalid token hash.");
@@ -24,7 +24,8 @@ public class EmailVerificationToken
         Id = Guid.CreateVersion7();
         UserId = userId;
         TokenHash = tokenHash;
-        CreatedAt = DateTime.UtcNow;
+        // The caller's clock, the one expiresAt was computed from (same reason as UserSession).
+        CreatedAt = utcNow;
 
         if (expiresAt <= CreatedAt)
             throw new ArgumentException("Token expiration must be in the future.");
@@ -36,11 +37,11 @@ public class EmailVerificationToken
 
     public virtual bool IsValid(DateTime utcNow) => !IsUsed && ExpiresAt > utcNow;
 
-    public virtual void MarkAsUsed()
+    public virtual void MarkAsUsed(DateTime utcNow)
     {
-        if (!IsValid(DateTime.UtcNow))
+        if (!IsValid(utcNow))
             throw new BusinessRuleException("Token is expired or has already been used.");
 
-        UsedAt = DateTime.UtcNow;
+        UsedAt = utcNow;
     }
 }

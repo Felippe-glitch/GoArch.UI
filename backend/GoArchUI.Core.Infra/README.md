@@ -21,6 +21,8 @@ Infra/
 ├─ GenericRepository.cs                     # CRUD + pagination/ordering via reflection
 ├─ Common/UnitOfWork.cs                     # IUnitOfWork.CommitAsync → SaveChangesAsync
 ├─ Settings/PostgreSqlSettings.cs           # connection string bound from appsettings
+├─ Settings/{Email,Smtp}Settings.cs         # sender identity + SMTP server (Email section)
+├─ Emails/                                  # e-mail outbox and senders (see below)
 └─ <Feature>/
    ├─ Mappers/<Feature>Configuration.cs     # IEntityTypeConfiguration<T> (Fluent API)
    └─ Repository/<Feature>Repository.cs
@@ -82,6 +84,19 @@ public class UserRepository(GoArchUIDbContext context)
    and implement `FilterAsync(...)`.
 3. Register the repo in `IoC` (`AddInfra`) — the `*Configuration` is discovered on its own.
 4. Make sure the table/columns exist in the actual database (manually, until migrations exist).
+
+## E-mail (`Emails/`)
+
+| File | Role |
+|---|---|
+| `Entity/OutboxEmail.cs` + `Mappers/OutboxEmailConfiguration.cs` | `email_outbox` table: e-mails waiting for delivery, with attempts, backoff and outcome. Persistence-only, so it lives here and not in `Domain` |
+| `EmailOutbox.cs` | `IEmailQueue`: adds an outbox row to the request's `DbContext`; it's saved by the use case's own `CommitAsync` |
+| `SmtpEmailSender.cs` | `IEmailSender` over SMTP with MailKit. Used only by the dispatcher job |
+| `LogEmailSender.cs` | Development stand-in when no SMTP host is configured: logs the e-mail instead |
+
+The outbox is what makes e-mail transactional: a rolled-back use case never sends mail, a committed
+one never loses it, and requests never wait on the mail server. Bodies are cleared once an e-mail is
+sent or given up on, because they may carry single-use links.
 
 ## Rules
 - No business rules here: a repository only reads/writes. Business rules belong in `Domain`.

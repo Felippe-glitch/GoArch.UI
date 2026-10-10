@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\GoArchUI.Core.App\GoArchUI.Core.App.csproj" />
+    <ProjectReference Include="..\GoArchUI.Core.Infra\GoArchUI.Core.Infra.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- BackgroundService, hosting and logging abstractions. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+</Project>

@@ -19,17 +19,35 @@ public class UserController(IUserAppService userAppService) : ControllerBase
 {
     private const string AdminRole = nameof(UserRoleEnum.Admin);
 
-    /// <summary>Creates a new account with the <c>User</c> role.</summary>
+    /// <summary>Creates a new account with the <c>User</c> role and e-mails a confirmation link.</summary>
+    /// <remarks>
+    /// Always answers 202, whether or not the e-mail already had an account, so the endpoint cannot
+    /// be used to find out who is registered; the owner of a taken address gets a notice instead.
+    /// The account can sign in once the e-mail is confirmed.
+    /// </remarks>
     [HttpPost]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitConfig.AuthPolicyName)]
-    [ProducesResponseType<UserResponse>(StatusCodes.Status201Created)]
+    [ProducesResponseType(StatusCodes.Status202Accepted)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
-    public async Task<ActionResult<UserResponse>> Register(RegisterUserRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Register(RegisterUserRequest request, CancellationToken cancellationToken)
     {
-        UserResponse user = await userAppService.RegisterAsync(request, cancellationToken);
-        return CreatedAtAction(nameof(GetById), new { id = user.Id }, user);
+        await userAppService.RegisterAsync(request, cancellationToken);
+        return Accepted();
+    }
+
+    /// <summary>Confirms an e-mail address with the token from the confirmation link.</summary>
+    [HttpPost("verify-email")]
+    [AllowAnonymous]
+    [EnableRateLimiting(RateLimitConfig.AuthPolicyName)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
+    public async Task<IActionResult> VerifyEmail(VerifyEmailRequest request, CancellationToken cancellationToken)
+    {
+        await userAppService.VerifyEmailAsync(request, cancellationToken);
+        return NoContent();
     }
 
     /// <summary>Returns the authenticated user.</summary>

@@ -13,6 +13,8 @@ public interface IUserRepository : IGenericRepository<User>
     Task<bool> HasAnyAsync(CancellationToken cancellationToken);
     Task<User> GetBySessionTokenHashAsync(string refreshTokenHash, CancellationToken cancellationToken);
     Task<User> GetWithActiveSessionsAsync(Guid id, CancellationToken cancellationToken);
+    /// <summary>Owner of the verification token with this hash, with that token loaded (even if used or expired).</summary>
+    Task<User> GetByEmailVerificationTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
 
     Task<PaginatedResult<User>> FilterAsync(ListUsersFilter filters, CancellationToken cancellationToken)
         => FilterAsync(filters, page: 1, pageSize: 10, sortBy: "CreatedAt", sortDirection: SortDirectionEnum.Ascending, cancellationToken);
