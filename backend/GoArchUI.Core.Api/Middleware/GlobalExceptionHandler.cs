@@ -23,14 +23,13 @@ public class GlobalExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
-        _logger.LogError(exception, "An unhandled exception occurred: {Message}", exception.Message);
-
         // Mapped business exceptions carry intentional, safe messages (fine to send to the client);
         // the _ branch represents an unexpected error (500), whose Message may expose EF Core
         // internals, table/column names, etc. That's why it's masked outside Development.
         var (statusCode, message, exposeDetail) = exception switch
         {
             EntityDeactivatedException => (StatusCodes.Status409Conflict, "A conflict occurred", true),
+            ConcurrencyConflictException => (StatusCodes.Status409Conflict, "A conflict occurred", true),
             EntityNotFoundException => (StatusCodes.Status404NotFound, "Resource not found.", true),
             BusinessRuleException => (StatusCodes.Status422UnprocessableEntity, "Business rule violation", true),
             UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Unauthorized.", true),
@@ -40,6 +39,15 @@ public class GlobalExceptionHandler : IExceptionHandler
             ArgumentException => (StatusCodes.Status400BadRequest, "Invalid argument.", true),
             _ => (StatusCodes.Status500InternalServerError, "Internal error.", false)
         };
+
+        // A 4xx is the client's doing (wrong password, invalid data) and expected in normal use: logged
+        // as Error it would bury the real failures and set off alerts on every typo. No stack trace
+        // for those either, since the code did what it should.
+        if (statusCode >= StatusCodes.Status500InternalServerError)
+            _logger.LogError(exception, "Unhandled exception: {Message}", exception.Message);
+        else
+            _logger.LogInformation("Request rejected with {StatusCode} ({ExceptionType}): {Message}",
+                statusCode, exception.GetType().Name, exception.Message);
 
         var problemDetails = new ProblemDetails
         {

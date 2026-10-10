@@ -542,75 +542,20 @@ public class UserTests
     }
 
     [Fact]
-    public void RegisterFailedLogin_LocksOnlyWhenReachingMaxAttempts()
-    {
-        User user = UserFactory.Create();
-        DateTime now = new(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc);
-        TimeSpan lockoutDuration = TimeSpan.FromMinutes(15);
-
-        for (int i = 0; i < 4; i++)
-            user.RegisterFailedLogin(maxAttempts: 5, lockoutDuration, now);
-
-        Assert.Equal(4, user.FailedLoginCount);
-        Assert.False(user.IsLockedOut(now));
-
-        user.RegisterFailedLogin(maxAttempts: 5, lockoutDuration, now);
-
-        Assert.True(user.IsLockedOut(now));
-        Assert.Equal(now + lockoutDuration, user.LockoutEnd);
-    }
-
-    [Fact]
     public void IsLockedOut_EndsExactlyAtLockoutEnd()
     {
-        User user = UserFactory.Create();
-        DateTime now = new(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc);
-        TimeSpan lockoutDuration = TimeSpan.FromMinutes(15);
-        user.RegisterFailedLogin(maxAttempts: 1, lockoutDuration, now);
+        DateTime lockoutEnd = new(2026, 10, 4, 12, 15, 0, DateTimeKind.Utc);
+        User user = UserFactory.Create().WithLoginFailures(0, lockoutEnd);
 
-        Assert.True(user.IsLockedOut(now + lockoutDuration - TimeSpan.FromTicks(1)));
-        Assert.False(user.IsLockedOut(now + lockoutDuration));
-    }
-
-    [Fact]
-    public void RegisterFailedLogin_WhenLocking_ResetsCounterForTheNextRound()
-    {
-        User user = UserFactory.Create();
-        DateTime now = new(2026, 10, 4, 12, 0, 0, DateTimeKind.Utc);
-        TimeSpan lockoutDuration = TimeSpan.FromMinutes(15);
-
-        for (int i = 0; i < 5; i++)
-            user.RegisterFailedLogin(maxAttempts: 5, lockoutDuration, now);
-
-        Assert.Equal(0, user.FailedLoginCount);
-
-        // After the lockout expires, the account gets the full number of attempts again.
-        DateTime afterLockout = now + lockoutDuration;
-        for (int i = 0; i < 4; i++)
-            user.RegisterFailedLogin(maxAttempts: 5, lockoutDuration, afterLockout);
-
-        Assert.False(user.IsLockedOut(afterLockout));
-    }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public void RegisterFailedLogin_WithMaxAttemptsBelowOne_ThrowsArgumentOutOfRangeException(int maxAttempts)
-    {
-        User user = UserFactory.Create();
-
-        Assert.Throws<ArgumentOutOfRangeException>(
-            () => user.RegisterFailedLogin(maxAttempts, TimeSpan.FromMinutes(15), DateTime.UtcNow));
-        Assert.Equal(0, user.FailedLoginCount);
+        Assert.True(user.IsLockedOut(lockoutEnd - TimeSpan.FromTicks(1)));
+        Assert.False(user.IsLockedOut(lockoutEnd));
     }
 
     [Fact]
     public void RegisterLogin_ResetsFailedLoginsAndLockout()
     {
-        User user = UserFactory.Create();
         DateTime now = DateTime.UtcNow;
-        user.RegisterFailedLogin(maxAttempts: 1, TimeSpan.FromMinutes(15), now);
-        user.RegisterFailedLogin(maxAttempts: 5, TimeSpan.FromMinutes(15), now);
+        User user = UserFactory.Create().WithLoginFailures(3, now.AddMinutes(15));
 
         user.RegisterLogin();
 

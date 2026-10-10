@@ -28,8 +28,8 @@ public interface IUserService
     /// <summary>
     /// Checks a login (e-mail or username) and password, then registers the successful login.
     /// Every rejection throws the same <see cref="UnauthorizedAccessException"/>; a wrong password is
-    /// recorded on the user (and may lock the account) before throwing, so the caller must commit
-    /// even when this throws.
+    /// already counted in the database (and may lock the account) when it throws, so a rejection
+    /// leaves nothing for the caller to commit.
     /// </summary>
     Task<User> Authenticate(string login, string password, int maxFailedAttempts, TimeSpan lockoutDuration, DateTime utcNow, CancellationToken cancellationToken);
 

@@ -15,10 +15,15 @@ public static class CorsConfig
         {
             options.AddPolicy(PolicyName, policy =>
             {
+                // Explicit origins only (Cors:AllowedOrigins); none configured means no cross-origin
+                // access, which is right when the frontend is served from the API's own origin.
+                // Credentials let a frontend on another origin of the same site (app.x.com ->
+                // api.x.com) send the refresh cookie; that is never combined with "any origin".
                 policy
                     .WithOrigins(allowedOrigins)
                     .AllowAnyHeader()
-                    .AllowAnyMethod();
+                    .AllowAnyMethod()
+                    .AllowCredentials();
             });
         });
 

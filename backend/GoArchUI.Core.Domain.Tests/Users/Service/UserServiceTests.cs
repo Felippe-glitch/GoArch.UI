@@ -508,33 +508,25 @@ public class UserServiceTests
             () => Authenticate("alice", "senha-errada"));
 
         Assert.Equal("Invalid credentials.", exception.Message);
-        Assert.Equal(1, user.FailedLoginCount);
         Assert.Null(user.LastLoginAt);
-    }
-
-    [Fact]
-    public async Task Authenticate_WithWrongPasswordMaxTimes_LocksTheAccount()
-    {
-        User user = GivenUserWithLogin();
-
-        for (int i = 0; i < MaxFailedAttempts; i++)
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Authenticate("alice", "senha-errada"));
-
-        Assert.True(user.IsLockedOut(DateTime.UtcNow));
+        // Counted in the database, atomically, not on the loaded (possibly stale) entity.
+        await _repository.Received(1).RegisterFailedLoginAsync(
+            user.Id, MaxFailedAttempts, LockoutDuration, Arg.Any<DateTime>(), Ct);
+        Assert.Equal(0, user.FailedLoginCount);
     }
 
     [Fact]
     public async Task Authenticate_WhenLockedOut_RejectsTheRightPasswordWithoutCountingIt()
     {
-        User user = GivenUserWithLogin();
-        user.RegisterFailedLogin(maxAttempts: 1, LockoutDuration, DateTime.UtcNow);
-        DateTime? lockoutEnd = user.LockoutEnd;
+        DateTime lockoutEnd = DateTime.UtcNow + LockoutDuration;
+        User user = GivenUserWithLogin(UserFactory.Create().WithLoginFailures(0, lockoutEnd));
 
         UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
             () => Authenticate("alice", UserFactory.Password));
 
         Assert.Equal("Invalid credentials.", exception.Message);
-        Assert.Equal(0, user.FailedLoginCount);
+        await _repository.DidNotReceive().RegisterFailedLoginAsync(
+            Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
         Assert.Equal(lockoutEnd, user.LockoutEnd);
         Assert.Null(user.LastLoginAt);
         // Equal timing: BCrypt runs even though the answer is already known.

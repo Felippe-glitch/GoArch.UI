@@ -33,6 +33,7 @@ public class User
     public virtual DateTime UpdatedAt { get; protected set; }
     public virtual DateTime? LastLoginAt { get; protected set; }
     public virtual DateTime? DeletedAt { get; protected set; }
+    /// <summary>Failed logins only ever grow through <c>IUserRepository.RegisterFailedLoginAsync</c>, atomically in the database.</summary>
     public virtual int FailedLoginCount { get; protected set; }
     public virtual DateTime? LockoutEnd { get; protected set; }
     public virtual UserSetting Settings { get; protected set; }
@@ -235,19 +236,6 @@ public class User
         if (EmailVerified) return;
 
         EmailVerified = true;
-        Touch();
-    }
-
-    public virtual void RegisterFailedLogin(int maxAttempts, TimeSpan lockoutDuration, DateTime utcNow)
-    {
-        if (maxAttempts < 1)
-            throw new ArgumentOutOfRangeException(nameof(maxAttempts), "maxAttempts must be greater than 0.");
-        FailedLoginCount++;
-        if (FailedLoginCount >= maxAttempts)
-        {
-            LockoutEnd = utcNow.Add(lockoutDuration);
-            FailedLoginCount = 0;
-        }
         Touch();
     }
 

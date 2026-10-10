@@ -68,6 +68,28 @@ public class UserRepository(GoArchUIDbContext context) : GenericRepository<User>
             .Include(u => u.Sessions.Where(s => s.RevokedAt == null))
             .SingleOrDefaultAsync(u => u.Id == id, cancellationToken);
 
+    /// <summary>
+    /// One UPDATE: PostgreSQL locks the row and every right-hand side reads it as it was before this
+    /// statement, so concurrent calls queue up and each one counts. A load-change-save would let
+    /// them all read the same count and overwrite each other, and the account would never lock.
+    /// </summary>
+    public async Task RegisterFailedLoginAsync(Guid userId, int maxAttempts, TimeSpan lockoutDuration, DateTime utcNow, CancellationToken cancellationToken)
+    {
+        if (maxAttempts < 1)
+            throw new ArgumentOutOfRangeException(nameof(maxAttempts), "maxAttempts must be greater than 0.");
+
+        DateTime? lockoutEnd = utcNow.Add(lockoutDuration);
+
+        await _context.Users
+            .Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(u => u.LockoutEnd, u => u.FailedLoginCount + 1 >= maxAttempts ? lockoutEnd : u.LockoutEnd)
+                // Reset when locking, so the account gets the full number of attempts once the lockout ends.
+                .SetProperty(u => u.FailedLoginCount, u => u.FailedLoginCount + 1 >= maxAttempts ? 0 : u.FailedLoginCount + 1)
+                .SetProperty(u => u.UpdatedAt, utcNow),
+                cancellationToken);
+    }
+
     public async Task<User?> GetByEmailVerificationTokenHashAsync(string tokenHash, CancellationToken cancellationToken)
         => await _context.Users
             .Include(u => u.EmailVerificationTokens.Where(t => t.TokenHash == tokenHash))

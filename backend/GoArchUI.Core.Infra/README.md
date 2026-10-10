@@ -48,9 +48,10 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
 - Tables/columns in **lowercase snake_case**.
 - The `*Configuration` classes are discovered automatically by `GoArchUIDbContext.OnModelCreating`
   via `modelBuilder.ApplyConfigurationsFromAssembly(...)` — no need to register each one manually.
-- There are no EF Core Migrations in this project yet; the schema is currently applied manually
-  (see the `ATOS-020` reference in `AdminSeeder.cs`). Keep the physical table/columns in sync with
-  each `*Configuration` by hand until migrations are introduced.
+- The schema is versioned with EF Core Migrations (`Migrations/`), applied automatically at
+  startup by `MigrateDatabaseAsync` (IoC). After changing a `*Configuration`, generate one from
+  `backend/` and **read it before running the API**:
+  `dotnet ef migrations add <Name> --project GoArchUI.Core.Infra --startup-project GoArchUI.Core.Api`.
 
 ### Concrete repository
 ```csharp
@@ -83,7 +84,7 @@ public class UserRepository(GoArchUIDbContext context)
 2. `Repository/<Feature>Repository.cs` — `: GenericRepository<Entity>(context), I<Feature>Repository`
    and implement `FilterAsync(...)`.
 3. Register the repo in `IoC` (`AddInfra`) — the `*Configuration` is discovered on its own.
-4. Make sure the table/columns exist in the actual database (manually, until migrations exist).
+4. Generate a migration (see above), read it, and run the API: it applies pending migrations on startup.
 
 ## E-mail (`Emails/`)
 
