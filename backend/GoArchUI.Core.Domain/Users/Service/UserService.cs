@@ -1,7 +1,10 @@
+using System.Security.Cryptography;
 using System.Text;
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.CrossCutting.Security;
+using GoArchUI.Core.Domain.UserIdentities.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Command;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
@@ -15,6 +18,10 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 {
     /// <summary>Hash of a random password, computed once per process, to verify against when there is no real one.</summary>
     private static string _dummyPasswordHash;
+
+    /// <summary>Room left in generated usernames for the suffix that resolves collisions.</summary>
+    private const int UsernameSuffixDigits = 4;
+    private const int MaxUsernameAttempts = 10;
 
     public async Task<RegistrationResult> Register(RegisterUserCommand command, CancellationToken cancellationToken)
     {
@@ -190,6 +197,93 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
         User user = await userRepository.GetWithActiveSessionsAsync(userId, cancellationToken);
 
         user?.RevokeAllSessions();
+    }
+
+    public async Task<User> ExternalSignIn(ExternalLoginCommand command, CancellationToken cancellationToken)
+    {
+        // Returning user: the provider id is the only stable key, e-mail and login may have changed there.
+        User user = await userRepository.GetByIdentityAsync(command.Provider, command.ProviderUserId, cancellationToken);
+        if (user is not null)
+        {
+            EnsureCanSignIn(user);
+
+            UserIdentity identity = user.FindIdentity(command.Provider, command.ProviderUserId);
+            identity.UpdateProviderProfile(command.Email, command.Username, command.AvatarUrl);
+            identity.RegisterLogin();
+            user.RegisterLogin();
+            return user;
+        }
+
+        // From here on the e-mail decides which account this is, so it must be one the provider confirmed.
+        if (string.IsNullOrWhiteSpace(command.Email) || !command.EmailVerified)
+            throw new UnauthorizedAccessException("The provider did not confirm an e-mail address.");
+
+        user = await userRepository.GetByEmailAsync(User.NormalizeEmail(command.Email), cancellationToken);
+
+        // Linking needs the address confirmed on both sides. An unconfirmed local account may have been
+        // registered by someone else with the victim's address, waiting for this exact link.
+        if (user is not null && !user.EmailVerified)
+            throw new ExternalAccountConflictException();
+
+        user ??= await CreateExternalUser(command, cancellationToken);
+        EnsureCanSignIn(user);
+
+        user.LinkIdentity(command.Provider, command.ProviderUserId, command.Email, command.Username, command.AvatarUrl)
+            .RegisterLogin();
+        user.RegisterLogin();
+        return user;
+    }
+
+    /// <summary>
+    /// Account for someone arriving through a provider: no password (they sign in there) and the
+    /// e-mail already confirmed, since the provider vouched for it.
+    /// </summary>
+    private async Task<User> CreateExternalUser(ExternalLoginCommand command, CancellationToken cancellationToken)
+    {
+        string username = await GenerateUniqueUsername(command.Username ?? command.Email.Split('@')[0], cancellationToken);
+
+        // A provider name is free text (emoji, brackets...). Falling back to the username keeps the sign-in
+        // working; '_' becomes a space because display names don't allow it.
+        string displayName = User.IsValidDisplayName(command.DisplayName)
+            ? command.DisplayName
+            : username.Replace('_', ' ');
+
+        User user = new(username, displayName, command.Email, passwordHash: null, UserRoleEnum.User);
+        user.VerifyEmail();
+
+        // Safe to overwrite the whole profile: the account was just created, every other field is empty.
+        string githubUrl = command.Provider == AuthProviderEnum.GitHub ? command.ProfileUrl : null;
+        user.UpdateProfile(user.DisplayName, command.AvatarUrl, bio: null, websiteUrl: null, githubUrl, linkedinUrl: null);
+
+        await userRepository.InsertAsync(user, cancellationToken);
+        return user;
+    }
+
+    /// <summary>
+    /// A valid username built from <paramref name="seed"/>, with a random numeric suffix while the
+    /// name is taken. Two concurrent sign-ins may still pick the same one; the unique index rejects
+    /// the second commit.
+    /// </summary>
+    private async Task<string> GenerateUniqueUsername(string seed, CancellationToken cancellationToken)
+    {
+        string baseName = User.ToUsernameCandidate(seed, UsernameSuffixDigits) ?? "user";
+
+        string candidate = baseName;
+        for (int attempt = 0; attempt < MaxUsernameAttempts; attempt++)
+        {
+            if (await userRepository.GetByUsernameAsync(candidate, cancellationToken) is null)
+                return candidate;
+
+            candidate = $"{baseName}{RandomNumberGenerator.GetInt32(1000, 10000)}";
+        }
+
+        throw new BusinessRuleException("Could not generate a unique username.");
+    }
+
+    private static void EnsureCanSignIn(User user)
+    {
+        if (!user.IsActive)
+            throw new UnauthorizedAccessException("The account is not active.");
     }
 
     /// <summary>

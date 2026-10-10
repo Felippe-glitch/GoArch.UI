@@ -145,6 +145,18 @@ public class User
         return candidate.Length == 0 ? null : candidate;
     }
 
+    /// <summary>
+    /// Whether <see cref="SetDisplayName"/> would accept the value. Lets callers holding text they
+    /// don't control (a provider profile name) pick a fallback instead of failing.
+    /// </summary>
+    public static bool IsValidDisplayName(string displayName)
+    {
+        string trimmed = (displayName ?? string.Empty).Trim();
+        return trimmed.Length > 0
+               && trimmed.Length <= DisplayNameMaxLength
+               && DisplayNameRegex.IsMatch(trimmed);
+    }
+
     public virtual void SetUsername(string username)
     {
         string normalized = NormalizeUsername(username);
@@ -277,6 +289,9 @@ public class User
         Touch();
         return identity;
     }
+
+    public virtual UserIdentity FindIdentity(AuthProviderEnum provider, string providerUserId)
+        => _identities.SingleOrDefault(i => i.Provider == provider && i.ProviderUserId == providerUserId);
 
     public virtual UserSession StartSession(string refreshTokenHash, DateTime expiresAt, DateTime utcNow, IPAddress ipAddress = null, string userAgent = null)
     {

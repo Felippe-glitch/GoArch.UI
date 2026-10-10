@@ -8,6 +8,7 @@ using GoArchUI.Core.App.Auth.Settings;
 using GoArchUI.Core.App.Auth.Tokens;
 using GoArchUI.Core.App.Common;
 using GoArchUI.Core.CrossCutting.Exceptions;
+using GoArchUI.Core.Domain.Users.Command;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Interfaces.Service;
 using Microsoft.Extensions.Logging;
@@ -77,6 +78,27 @@ public class AuthAppService(
     {
         await userService.EndAllSessions(userId, cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
+    }
+
+    public async Task<AuthResult> ExternalLoginAsync(ExternalLoginInfo info, ClientInfo client, CancellationToken cancellationToken)
+    {
+        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+
+        // No CommitEvenIfRejectedAsync: a rejected external sign-in leaves nothing worth saving.
+        User user = await userService.ExternalSignIn(new ExternalLoginCommand
+        {
+            Provider = info.Provider,
+            ProviderUserId = info.ProviderUserId,
+            Email = info.Email,
+            EmailVerified = info.EmailVerified,
+            Username = info.Username,
+            DisplayName = info.DisplayName,
+            AvatarUrl = info.AvatarUrl,
+            ProfileUrl = info.ProfileUrl,
+        }, cancellationToken);
+
+        // Same commit saves the new account or link, the identity login and the session.
+        return await IssueTokensAsync(user, client, now, cancellationToken);
     }
 
     /// <summary>

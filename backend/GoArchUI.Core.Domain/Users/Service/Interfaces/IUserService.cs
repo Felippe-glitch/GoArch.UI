@@ -45,4 +45,14 @@ public interface IUserService
 
     /// <summary>Revokes every active session of the user. An unknown user is ignored.</summary>
     Task EndAllSessions(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Signs in someone a provider (GitHub, Google) just authenticated: the user already linked to
+    /// that provider account, or else the local account with the same confirmed e-mail (linked now),
+    /// or else a new account without password. Throws <see cref="UnauthorizedAccessException"/> when
+    /// the provider confirmed no e-mail or the account is not active, and
+    /// <c>ExternalAccountConflictException</c> when the e-mail belongs to an unconfirmed local account.
+    /// Nothing needs saving after a rejection.
+    /// </summary>
+    Task<User> ExternalSignIn(ExternalLoginCommand command, CancellationToken cancellationToken);
 }

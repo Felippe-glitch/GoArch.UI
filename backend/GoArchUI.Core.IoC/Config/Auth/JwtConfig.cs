@@ -64,7 +64,8 @@ public static class JwtConfig
                         return Task.CompletedTask;
                     }
                 };
-            });
+            })
+            .AddExternalProviders(configuration);
 
         services.AddAuthorization(options =>
         {

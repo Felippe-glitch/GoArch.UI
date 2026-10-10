@@ -714,4 +714,51 @@ public class UserTests
         Assert.Equal("Identity GitHub/12345 is already linked to this user.", exception.Message);
         Assert.Single(user.Identities);
     }
+
+    [Fact]
+    public void FindIdentity_ReturnsTheIdentityOfThatProviderAndId()
+    {
+        User user = UserFactory.Create();
+        user.LinkIdentity(AuthProviderEnum.Google, "12345");
+        UserIdentity gitHub = user.LinkIdentity(AuthProviderEnum.GitHub, "12345");
+
+        Assert.Same(gitHub, user.FindIdentity(AuthProviderEnum.GitHub, "12345"));
+    }
+
+    [Fact]
+    public void FindIdentity_WhenNotLinked_ReturnsNull()
+    {
+        User user = UserFactory.Create();
+        user.LinkIdentity(AuthProviderEnum.GitHub, "12345");
+
+        Assert.Null(user.FindIdentity(AuthProviderEnum.GitHub, "99999"));
+        Assert.Null(user.FindIdentity(AuthProviderEnum.Google, "12345"));
+    }
+
+    [Theory]
+    [InlineData("Alice Silva")]
+    [InlineData("  José d'Ávila  ")]
+    [InlineData("J. R. R. Tolkien")]
+    public void IsValidDisplayName_AcceptsWhatSetDisplayNameAccepts(string displayName)
+    {
+        Assert.True(User.IsValidDisplayName(displayName));
+        UserFactory.Create().SetDisplayName(displayName);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("   ")]
+    [InlineData("Alice 🚀")]
+    [InlineData("Alice (AS)")]
+    [InlineData("alice_silva")]
+    public void IsValidDisplayName_RejectsWithoutThrowing(string? displayName)
+    {
+        Assert.False(User.IsValidDisplayName(displayName));
+    }
+
+    [Fact]
+    public void IsValidDisplayName_RejectsOverMaximumLength()
+    {
+        Assert.False(User.IsValidDisplayName(new string('a', User.DisplayNameMaxLength + 1)));
+    }
 }

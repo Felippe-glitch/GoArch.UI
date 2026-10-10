@@ -14,6 +14,14 @@ namespace GoArchUI.Core.CrossCutting.Exceptions
     public class BusinessRuleException(string rule) : Exception($"{rule}"){}
 
     /// <summary>
+    /// An external sign-in brought an e-mail that a local account holds but never confirmed. Linking
+    /// would hand that account to whoever registered it (pre-account takeover), so the sign-in is
+    /// refused. A distinct type so the caller can tell it apart from every other rule violation.
+    /// </summary>
+    public class ExternalAccountConflictException()
+        : BusinessRuleException("An account with this e-mail already exists and its e-mail is not confirmed."){}
+
+    /// <summary>
     /// An already-revoked refresh token came back: a copy of it is in someone else's hands, so every
     /// session of the user was revoked. Still a 401 to the client, with the same message as any
     /// invalid session; the distinct type only lets the caller log the incident.

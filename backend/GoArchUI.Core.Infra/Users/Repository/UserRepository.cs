@@ -24,8 +24,10 @@ public class UserRepository(GoArchUIDbContext context) : GenericRepository<User>
             .SingleOrDefaultAsync(u => u.Email == normalized, cancellationToken);
     }
 
+    /// <summary>Owner of that provider account, with that identity loaded so it can be updated.</summary>
     public async Task<User?> GetByIdentityAsync(AuthProviderEnum provider, string providerUserId, CancellationToken cancellationToken)
         => await _context.Users
+            .Include(u => u.Identities.Where(i => i.Provider == provider && i.ProviderUserId == providerUserId))
             .Where(u => u.Identities.Any(i => i.Provider == provider && i.ProviderUserId == providerUserId))
             .SingleOrDefaultAsync(cancellationToken);
 

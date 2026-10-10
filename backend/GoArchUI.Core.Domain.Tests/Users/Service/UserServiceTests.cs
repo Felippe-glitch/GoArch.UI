@@ -1,5 +1,7 @@
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.CrossCutting.Security;
+using GoArchUI.Core.Domain.UserIdentities.Entity;
+using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Command;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
@@ -29,6 +31,7 @@ public class UserServiceTests
         _repository.GetBySessionTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByEmailVerificationTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetWithActiveSessionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetByIdentityAsync(Arg.Any<AuthProviderEnum>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
 
         // Deterministic stand-in for BCrypt: "hashed:" + password.
         _passwordHasher.Hash(Arg.Any<string>()).Returns(call => $"hashed:{call.ArgAt<string>(0)}");
@@ -664,5 +667,214 @@ public class UserServiceTests
     public async Task EndAllSessions_WhenUserDoesNotExist_DoesNothing()
     {
         await _service.EndAllSessions(Guid.NewGuid(), Ct);
+    }
+
+    private const string GitHubUserId = "583231";
+
+    private static ExternalLoginCommand GitHubLogin() => new()
+    {
+        Provider = AuthProviderEnum.GitHub,
+        ProviderUserId = GitHubUserId,
+        Email = "Alice@Example.com",
+        EmailVerified = true,
+        Username = "Alice-Dev",
+        DisplayName = "Alice Silva",
+        AvatarUrl = "https://avatars.githubusercontent.com/u/583231",
+        ProfileUrl = "https://github.com/Alice-Dev",
+    };
+
+    private User GivenLinkedUser(User? user = null)
+    {
+        user ??= UserFactory.Create();
+        user.LinkIdentity(AuthProviderEnum.GitHub, GitHubUserId, "old@example.com", "old-login", "https://old/avatar");
+        _repository.GetByIdentityAsync(AuthProviderEnum.GitHub, GitHubUserId, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(user));
+        return user;
+    }
+
+    private User GivenUserWithEmail(bool emailVerified)
+    {
+        User user = UserFactory.Create();
+        if (emailVerified)
+            user.VerifyEmail();
+
+        _repository.GetByEmailAsync(user.Email, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        return user;
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithLinkedIdentity_RefreshesProviderCopyAndRegistersLogin()
+    {
+        User user = GivenLinkedUser();
+
+        User result = await _service.ExternalSignIn(GitHubLogin(), Ct);
+
+        Assert.Same(user, result);
+        UserIdentity identity = Assert.Single(user.Identities);
+        Assert.Equal("Alice@Example.com", identity.ProviderEmail);
+        Assert.Equal("Alice-Dev", identity.ProviderUsername);
+        Assert.Equal("https://avatars.githubusercontent.com/u/583231", identity.ProviderAvatarUrl);
+        Assert.NotNull(identity.LastLoginAt);
+        Assert.NotNull(user.LastLoginAt);
+        // The provider id alone identifies the account: no lookup by e-mail, nothing created.
+        await _repository.DidNotReceive().GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithLinkedIdentityAndUnverifiedProviderEmail_StillSignsIn()
+    {
+        User user = GivenLinkedUser();
+
+        User result = await _service.ExternalSignIn(GitHubLogin() with { Email = null, EmailVerified = false }, Ct);
+
+        Assert.Same(user, result);
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithLinkedIdentityOnInactiveAccount_ThrowsUnauthorized()
+    {
+        User user = GivenLinkedUser();
+        user.Suspend();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.ExternalSignIn(GitHubLogin(), Ct));
+
+        Assert.Null(user.LastLoginAt);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("  ", true)]
+    [InlineData("alice@example.com", false)]
+    public async Task ExternalSignIn_WithoutProviderConfirmedEmail_ThrowsWithoutTouchingAccounts(string? email, bool emailVerified)
+    {
+        GivenUserWithEmail(emailVerified: true);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => _service.ExternalSignIn(GitHubLogin() with { Email = email, EmailVerified = emailVerified }, Ct));
+
+        await _repository.DidNotReceive().GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithEmailOfConfirmedLocalAccount_LinksTheIdentity()
+    {
+        User user = GivenUserWithEmail(emailVerified: true);
+
+        User result = await _service.ExternalSignIn(GitHubLogin(), Ct);
+
+        Assert.Same(user, result);
+        UserIdentity identity = Assert.Single(user.Identities);
+        Assert.Equal(AuthProviderEnum.GitHub, identity.Provider);
+        Assert.Equal(GitHubUserId, identity.ProviderUserId);
+        Assert.NotNull(identity.LastLoginAt);
+        Assert.NotNull(user.LastLoginAt);
+        // The local profile is the user's own: linking leaves it alone.
+        Assert.Equal("alice", user.Username);
+        Assert.Null(user.AvatarUrl);
+        await _repository.Received(1).GetByEmailAsync("alice@example.com", Ct);
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithEmailOfUnconfirmedLocalAccount_RefusesToLink()
+    {
+        User user = GivenUserWithEmail(emailVerified: false);
+
+        await Assert.ThrowsAsync<ExternalAccountConflictException>(() => _service.ExternalSignIn(GitHubLogin(), Ct));
+
+        Assert.Empty(user.Identities);
+        Assert.False(user.EmailVerified);
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithEmailOfInactiveLocalAccount_ThrowsWithoutLinking()
+    {
+        User user = GivenUserWithEmail(emailVerified: true);
+        user.Suspend();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => _service.ExternalSignIn(GitHubLogin(), Ct));
+
+        Assert.Empty(user.Identities);
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithNewEmail_CreatesConfirmedAccountWithoutPassword()
+    {
+        User user = await _service.ExternalSignIn(GitHubLogin(), Ct);
+
+        Assert.Equal("alice-dev", user.Username);
+        Assert.Equal("Alice Silva", user.DisplayName);
+        Assert.Equal("alice@example.com", user.Email);
+        Assert.True(user.EmailVerified);
+        Assert.Null(user.PasswordHash);
+        Assert.Equal(UserRoleEnum.User, user.Role);
+        Assert.Equal("https://avatars.githubusercontent.com/u/583231", user.AvatarUrl);
+        Assert.Equal("https://github.com/Alice-Dev", user.GithubUrl);
+        Assert.NotNull(user.LastLoginAt);
+        UserIdentity identity = Assert.Single(user.Identities);
+        Assert.Equal(GitHubUserId, identity.ProviderUserId);
+        Assert.NotNull(identity.LastLoginAt);
+        await _repository.Received(1).InsertAsync(user, Ct);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Alice 🚀")]
+    public async Task ExternalSignIn_WithUnusableProviderName_UsesTheUsernameAsDisplayName(string? displayName)
+    {
+        User user = await _service.ExternalSignIn(GitHubLogin() with { Username = "alice.silva", DisplayName = displayName }, Ct);
+
+        Assert.Equal("alice_silva", user.Username);
+        Assert.Equal("alice silva", user.DisplayName);
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_FromGoogle_DerivesUsernameFromEmailAndSetsNoGithubUrl()
+    {
+        ExternalLoginCommand command = GitHubLogin() with
+        {
+            Provider = AuthProviderEnum.Google,
+            Email = "maria.souza@gmail.com",
+            Username = null,
+            DisplayName = "Maria Souza",
+            ProfileUrl = "https://github.com/should-be-ignored",
+        };
+
+        User user = await _service.ExternalSignIn(command, Ct);
+
+        Assert.Equal("maria_souza", user.Username);
+        Assert.Null(user.GithubUrl);
+        Assert.Equal(AuthProviderEnum.Google, Assert.Single(user.Identities).Provider);
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WhenUsernameIsTaken_AppendsANumericSuffix()
+    {
+        _repository.GetByUsernameAsync("alice-dev", Arg.Any<CancellationToken>()).Returns(Task.FromResult(UserFactory.Create()));
+
+        User user = await _service.ExternalSignIn(GitHubLogin(), Ct);
+
+        Assert.Matches(@"^alice-dev\d{4}$", user.Username);
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WhenSeedHasNoUsableCharacters_FallsBackToUser()
+    {
+        User user = await _service.ExternalSignIn(GitHubLogin() with { Username = null, Email = "+++@example.com" }, Ct);
+
+        Assert.Equal("user", user.Username);
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WhenNoFreeUsernameIsFound_ThrowsBusinessRuleException()
+    {
+        _repository.GetByUsernameAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(UserFactory.Create()));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.ExternalSignIn(GitHubLogin(), Ct));
+
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
     }
 }
