@@ -100,6 +100,59 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("password_reset_tokens", "public");
                 });
 
+            modelBuilder.Entity("GoArchUI.Core.Domain.TrustedDevices.Entity.TrustedDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<int>("FailedLoginCount")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("failed_login_count");
+
+                    b.Property<DateTime?>("LastFailedLoginAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("last_failed_login_at");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<DateTime?>("LockoutEnd")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("lockout_end");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("trusted_devices", "public");
+                });
+
             modelBuilder.Entity("GoArchUI.Core.Domain.UserIdentities.Entity.UserIdentity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -160,6 +213,10 @@ namespace GoArchUI.Core.Infra.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime>("AbsoluteExpiresAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("absolute_expires_at");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("created_at");
@@ -167,6 +224,10 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.Property<DateTime>("ExpiresAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("expires_at");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("family_id");
 
                     b.Property<IPAddress>("IpAddress")
                         .HasColumnType("inet")
@@ -177,6 +238,11 @@ namespace GoArchUI.Core.Infra.Migrations
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
                         .HasColumnName("refresh_token_hash");
+
+                    b.Property<string>("RevocationReason")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("revocation_reason");
 
                     b.Property<DateTime?>("RevokedAt")
                         .HasColumnType("timestamp without time zone")
@@ -197,6 +263,8 @@ namespace GoArchUI.Core.Infra.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
 
                     b.HasIndex("RefreshTokenHash")
                         .IsUnique();
@@ -297,6 +365,10 @@ namespace GoArchUI.Core.Infra.Migrations
                         .HasColumnType("text")
                         .HasColumnName("github_url");
 
+                    b.Property<DateTime?>("LastFailedLoginAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("last_failed_login_at");
+
                     b.Property<DateTime?>("LastLoginAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("last_login_at");
@@ -327,6 +399,10 @@ namespace GoArchUI.Core.Infra.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("ACTIVE")
                         .HasColumnName("status");
+
+                    b.Property<DateTime?>("TrustedDevicesValidAfter")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("trusted_devices_valid_after");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("timestamp without time zone")
@@ -459,6 +535,15 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GoArchUI.Core.Domain.TrustedDevices.Entity.TrustedDevice", b =>
+                {
+                    b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
+                        .WithMany("TrustedDevices")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("GoArchUI.Core.Domain.UserIdentities.Entity.UserIdentity", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
@@ -497,6 +582,8 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.Navigation("Sessions");
 
                     b.Navigation("Settings");
+
+                    b.Navigation("TrustedDevices");
                 });
 #pragma warning restore 612, 618
         }

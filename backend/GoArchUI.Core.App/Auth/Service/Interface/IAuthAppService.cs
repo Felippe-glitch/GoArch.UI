@@ -8,7 +8,8 @@ namespace GoArchUI.Core.App.Auth.Service.Interface;
 
 public interface IAuthAppService
 {
-    Task<AuthResult> LoginAsync(LoginRequest request, ClientInfo client, CancellationToken cancellationToken);
+    /// <summary>Password login. <c>trustedDeviceToken</c> is the device cookie, if the browser sent one (null otherwise).</summary>
+    Task<AuthResult> LoginAsync(LoginRequest request, string trustedDeviceToken, ClientInfo client, CancellationToken cancellationToken);
     Task<AuthResult> RefreshAsync(string refreshToken, ClientInfo client, CancellationToken cancellationToken);
     Task LogoutAsync(string refreshToken, CancellationToken cancellationToken);
     Task LogoutAllAsync(Guid userId, CancellationToken cancellationToken);

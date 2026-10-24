@@ -19,26 +19,34 @@ namespace GoArchUI.Core.Api.Auth;
 [ApiController]
 [Route("api/auth")]
 [Produces("application/json")]
-[EnableRateLimiting(RateLimitConfig.AuthPolicyName)]
 // Token responses must never be stored by browsers or proxies (RFC 6749 §5.1).
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class AuthController(IAuthAppService authAppService) : ControllerBase
 {
     /// <summary>Signs in with e-mail or username and password.</summary>
-    /// <remarks>Also sets the refresh token cookie. Every failure answers the same 401.</remarks>
+    /// <remarks>
+    /// Also sets the refresh token cookie, and on a browser's first successful login the device cookie
+    /// that keeps it out of lockouts caused by guesses made elsewhere. Every failure answers the same 401.
+    /// </remarks>
     [HttpPost("login")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitConfig.AuthPolicyName)]
     [ProducesResponseType<AccessTokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<ActionResult<AccessTokenResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
-        => IssueTokens(await authAppService.LoginAsync(request, HttpContext.GetClientInfo(), cancellationToken));
+        => IssueTokens(await authAppService.LoginAsync(
+            request, TrustedDeviceCookie.Read(Request), HttpContext.GetClientInfo(), cancellationToken));
 
     /// <summary>Trades the refresh token cookie for a new token pair.</summary>
-    /// <remarks>The presented refresh token stops working; presenting it again revokes every session.</remarks>
+    /// <remarks>
+    /// The presented refresh token stops working; presenting it again later revokes every session.
+    /// A 401 also clears the cookie, so the browser stops presenting a token that is no good anymore.
+    /// </remarks>
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitConfig.SessionPolicyName)]
     [ProducesResponseType<AccessTokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -47,13 +55,24 @@ public class AuthController(IAuthAppService authAppService) : ControllerBase
         if (!RefreshTokenCookie.TryRead(Request, out string refreshToken))
             return Unauthorized();
 
-        return IssueTokens(await authAppService.RefreshAsync(refreshToken, HttpContext.GetClientInfo(), cancellationToken));
+        try
+        {
+            return IssueTokens(await authAppService.RefreshAsync(refreshToken, HttpContext.GetClientInfo(), cancellationToken));
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            // Answered here, not by the exception handler: it clears the response headers, and the
+            // cookie deletion with them. A dead token left in place would come back on every refresh.
+            RefreshTokenCookie.Delete(HttpContext);
+            return Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Unauthorized.", detail: ex.Message);
+        }
     }
 
     /// <summary>Ends the current session.</summary>
     /// <remarks>Always succeeds, with or without a valid cookie.</remarks>
     [HttpPost("logout")]
     [AllowAnonymous]
+    [EnableRateLimiting(RateLimitConfig.SessionPolicyName)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> Logout(CancellationToken cancellationToken)
@@ -67,6 +86,7 @@ public class AuthController(IAuthAppService authAppService) : ControllerBase
 
     /// <summary>Ends every session of the authenticated user, on all devices.</summary>
     [HttpPost("logout-all")]
+    [EnableRateLimiting(RateLimitConfig.SessionPolicyName)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
@@ -81,6 +101,9 @@ public class AuthController(IAuthAppService authAppService) : ControllerBase
     private ActionResult<AccessTokenResponse> IssueTokens(AuthResult result)
     {
         RefreshTokenCookie.Append(HttpContext, result);
+
+        if (result.NewTrustedDevice is not null)
+            TrustedDeviceCookie.Append(HttpContext, result.NewTrustedDevice);
 
         return Ok(new AccessTokenResponse
         {

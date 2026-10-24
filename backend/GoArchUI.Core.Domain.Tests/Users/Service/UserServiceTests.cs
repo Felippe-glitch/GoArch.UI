@@ -7,7 +7,9 @@ using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Service;
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSessions.Enums;
 using NSubstitute;
 
 namespace GoArchUI.Core.Domain.Tests.Users.Service;
@@ -28,9 +30,10 @@ public class UserServiceTests
         _repository.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByUsernameAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
-        _repository.GetBySessionTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetForLoginAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetBySessionTokenHashAsync(Arg.Any<string>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByEmailVerificationTokenHashAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
-        _repository.GetWithActiveSessionsAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
+        _repository.GetWithActiveSessionsAsync(Arg.Any<Guid>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
         _repository.GetByIdentityAsync(Arg.Any<AuthProviderEnum>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<User>(null!));
 
         // Deterministic stand-in for BCrypt: "hashed:" + password.
@@ -45,6 +48,7 @@ public class UserServiceTests
     {
         user ??= UserFactory.Create();
         _repository.GetAsync(user.Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        _repository.GetWithActiveSessionsAsync(user.Id, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
         return user;
     }
 
@@ -255,7 +259,7 @@ public class UserServiceTests
     public async Task ChangeStatus_OnOwnAccount_ThrowsBusinessRuleException()
     {
         BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => _service.ChangeStatus(AdminId, UserStatusEnum.Suspended, AdminId, Ct));
+            () => _service.ChangeStatus(AdminId, UserStatusEnum.Suspended, AdminId, DateTime.UtcNow, Ct));
 
         Assert.Equal("You cannot change your own status.", exception.Message);
         await _repository.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
@@ -265,7 +269,7 @@ public class UserServiceTests
     public async Task ChangeStatus_WhenUserDoesNotExist_ThrowsEntityNotFoundException()
     {
         await Assert.ThrowsAsync<EntityNotFoundException>(
-            () => _service.ChangeStatus(Guid.NewGuid(), UserStatusEnum.Suspended, AdminId, Ct));
+            () => _service.ChangeStatus(Guid.NewGuid(), UserStatusEnum.Suspended, AdminId, DateTime.UtcNow, Ct));
     }
 
     [Theory]
@@ -276,7 +280,7 @@ public class UserServiceTests
     {
         User user = GivenExistingUser();
 
-        await _service.ChangeStatus(user.Id, status, AdminId, Ct);
+        await _service.ChangeStatus(user.Id, status, AdminId, DateTime.UtcNow, Ct);
 
         Assert.Equal(status, user.Status);
         // The entity is tracked: the application layer's commit persists the change.
@@ -289,7 +293,7 @@ public class UserServiceTests
         User user = GivenExistingUser();
         user.Suspend();
 
-        await _service.ChangeStatus(user.Id, UserStatusEnum.Active, AdminId, Ct);
+        await _service.ChangeStatus(user.Id, UserStatusEnum.Active, AdminId, DateTime.UtcNow, Ct);
 
         Assert.Equal(UserStatusEnum.Active, user.Status);
     }
@@ -301,7 +305,7 @@ public class UserServiceTests
         user.Delete();
 
         BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => _service.ChangeStatus(user.Id, UserStatusEnum.Active, AdminId, Ct));
+            () => _service.ChangeStatus(user.Id, UserStatusEnum.Active, AdminId, DateTime.UtcNow, Ct));
 
         Assert.Equal("A deleted user cannot change status.", exception.Message);
     }
@@ -313,7 +317,7 @@ public class UserServiceTests
         User user = GivenExistingUser();
         DateTime updatedAt = user.UpdatedAt;
 
-        await _service.ChangeStatus(user.Id, (UserStatusEnum)999, AdminId, Ct);
+        await _service.ChangeStatus(user.Id, (UserStatusEnum)999, AdminId, DateTime.UtcNow, Ct);
 
         Assert.Equal(UserStatusEnum.Active, user.Status);
         Assert.Equal(updatedAt, user.UpdatedAt);
@@ -358,7 +362,7 @@ public class UserServiceTests
         User user = GivenExistingUser();
         ChangePasswordCommand command = new() { CurrentPassword = UserFactory.Password, NewPassword = "Outra-Senha-456" };
 
-        await _service.ChangePassword(user.Id, command, Ct);
+        await _service.ChangePassword(user.Id, command, null, DateTime.UtcNow, Ct);
 
         Assert.Equal("hashed:Outra-Senha-456", user.PasswordHash);
         await _repository.DidNotReceive().UpdateAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
@@ -371,7 +375,7 @@ public class UserServiceTests
         ChangePasswordCommand command = new() { CurrentPassword = "senha-errada", NewPassword = "Outra-Senha-456" };
 
         BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => _service.ChangePassword(user.Id, command, Ct));
+            () => _service.ChangePassword(user.Id, command, null, DateTime.UtcNow, Ct));
 
         Assert.Equal("The current password is incorrect.", exception.Message);
         Assert.Equal(UserFactory.PasswordHash, user.PasswordHash);
@@ -385,7 +389,7 @@ public class UserServiceTests
         ChangePasswordCommand command = new() { CurrentPassword = "qualquer", NewPassword = "Outra-Senha-456" };
 
         BusinessRuleException exception = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => _service.ChangePassword(user.Id, command, Ct));
+            () => _service.ChangePassword(user.Id, command, null, DateTime.UtcNow, Ct));
 
         Assert.Equal("The current password is incorrect.", exception.Message);
         Assert.Null(user.PasswordHash);
@@ -400,7 +404,7 @@ public class UserServiceTests
         User user = GivenExistingUser();
         ChangePasswordCommand command = new() { CurrentPassword = UserFactory.Password, NewPassword = newPassword };
 
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.ChangePassword(user.Id, command, Ct));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.ChangePassword(user.Id, command, null, DateTime.UtcNow, Ct));
 
         Assert.Equal(UserFactory.PasswordHash, user.PasswordHash);
         _passwordHasher.DidNotReceive().Hash(Arg.Any<string>());
@@ -411,7 +415,7 @@ public class UserServiceTests
     {
         ChangePasswordCommand command = new() { CurrentPassword = UserFactory.Password, NewPassword = "Outra-Senha-456" };
 
-        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.ChangePassword(Guid.NewGuid(), command, Ct));
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.ChangePassword(Guid.NewGuid(), command, null, DateTime.UtcNow, Ct));
     }
 
     [Theory]
@@ -429,8 +433,11 @@ public class UserServiceTests
     private const int MaxFailedAttempts = 5;
     private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
 
-    private Task<User> Authenticate(string login, string password)
-        => _service.Authenticate(login, password, MaxFailedAttempts, LockoutDuration, DateTime.UtcNow, Ct);
+    private async Task<User> Authenticate(string login, string password)
+        => (await AuthenticateFrom(deviceTokenHash: null, login, password)).User;
+
+    private Task<AuthenticationResult> AuthenticateFrom(string? deviceTokenHash, string login, string password)
+        => _service.Authenticate(login, password, deviceTokenHash!, MaxFailedAttempts, LockoutDuration, DateTime.UtcNow, Ct);
 
     /// <summary>A user that can sign in: login requires a confirmed e-mail unless the test says otherwise.</summary>
     private User GivenUserWithLogin(User? user = null, bool emailVerified = true)
@@ -439,15 +446,15 @@ public class UserServiceTests
         if (emailVerified)
             user.VerifyEmail();
 
-        _repository.GetByEmailAsync(user.Email, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
-        _repository.GetByUsernameAsync(user.Username, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        _repository.GetForLoginAsync(user.Email, true, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        _repository.GetForLoginAsync(user.Username, false, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
         return user;
     }
 
     private UserSession GivenSession(User user, string refreshTokenHash)
     {
         UserSession session = user.StartSession(refreshTokenHash, DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
-        _repository.GetBySessionTokenHashAsync(refreshTokenHash, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        _repository.GetBySessionTokenHashAsync(refreshTokenHash, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
         return session;
     }
 
@@ -460,8 +467,8 @@ public class UserServiceTests
 
         Assert.Same(user, result);
         Assert.NotNull(user.LastLoginAt);
-        await _repository.Received(1).GetByEmailAsync("alice@example.com", Ct);
-        await _repository.DidNotReceive().GetByUsernameAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _repository.Received(1).GetForLoginAsync("alice@example.com", true, null!, Ct);
+        await _repository.DidNotReceive().GetForLoginAsync(Arg.Any<string>(), false, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -472,8 +479,8 @@ public class UserServiceTests
         User result = await Authenticate("  Alice ", UserFactory.Password);
 
         Assert.Same(user, result);
-        await _repository.Received(1).GetByUsernameAsync("alice", Ct);
-        await _repository.DidNotReceive().GetByEmailAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _repository.Received(1).GetForLoginAsync("alice", false, null!, Ct);
+        await _repository.DidNotReceive().GetForLoginAsync(Arg.Any<string>(), true, Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -560,105 +567,340 @@ public class UserServiceTests
         Assert.Equal(0, user.FailedLoginCount);
     }
 
+    private const string DeviceHash = "device-hash";
+
+    /// <summary>A user who already signed in from this browser, whose device cookie hashes to <see cref="DeviceHash"/>.</summary>
+    private (User User, TrustedDevice Device) GivenUserOnTrustedDevice(User? user = null)
+    {
+        user = GivenUserWithLogin(user);
+        TrustedDevice device = user.TrustDevice(DeviceHash, DateTime.UtcNow.AddDays(180), DateTime.UtcNow.AddMinutes(-1));
+        return (user, device);
+    }
+
     [Fact]
-    public async Task ConsumeSession_WithActiveSession_RevokesItAndReturnsOwner()
+    public async Task Authenticate_FromUntrustedClient_ReturnsNoDeviceSoTheCallerTrustsThisOne()
+    {
+        GivenUserWithLogin();
+
+        AuthenticationResult result = await AuthenticateFrom(deviceTokenHash: null, "alice", UserFactory.Password);
+
+        Assert.Null(result.TrustedDevice);
+    }
+
+    [Fact]
+    public async Task Authenticate_FromTrustedDevice_ReturnsItAndPassesTheCookieHashToTheLookup()
+    {
+        (User user, TrustedDevice device) = GivenUserOnTrustedDevice();
+
+        AuthenticationResult result = await AuthenticateFrom(DeviceHash, "alice", UserFactory.Password);
+
+        Assert.Same(user, result.User);
+        Assert.Same(device, result.TrustedDevice);
+        Assert.NotNull(device.LastUsedAt);
+        await _repository.Received(1).GetForLoginAsync("alice", false, DeviceHash, Ct);
+    }
+
+    [Fact]
+    public async Task Authenticate_FromTrustedDeviceWhileAccountIsLockedOut_SignsInAndKeepsTheLockout()
+    {
+        // Someone guessing elsewhere locked the account: its owner's usual browser still gets in.
+        DateTime lockoutEnd = DateTime.UtcNow + LockoutDuration;
+        (User user, _) = GivenUserOnTrustedDevice(UserFactory.Create().WithLoginFailures(0, lockoutEnd));
+
+        AuthenticationResult result = await AuthenticateFrom(DeviceHash, "alice", UserFactory.Password);
+
+        Assert.Same(user, result.User);
+        Assert.NotNull(user.LastLoginAt);
+        Assert.Equal(lockoutEnd, user.LockoutEnd);
+    }
+
+    [Fact]
+    public async Task Authenticate_FromTrustedDeviceWithWrongPassword_CountsAgainstTheDeviceOnly()
+    {
+        (User user, TrustedDevice device) = GivenUserOnTrustedDevice();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AuthenticateFrom(DeviceHash, "alice", "senha-errada"));
+
+        await _repository.Received(1).RegisterFailedDeviceLoginAsync(
+            device.Id, MaxFailedAttempts, LockoutDuration, Arg.Any<DateTime>(), Ct);
+        await _repository.DidNotReceive().RegisterFailedLoginAsync(
+            Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        Assert.Null(user.LastLoginAt);
+    }
+
+    [Fact]
+    public async Task Authenticate_FromLockedOutTrustedDevice_RejectsTheRightPasswordWithoutCountingIt()
+    {
+        (User user, TrustedDevice device) = GivenUserOnTrustedDevice();
+        device.WithLoginFailures(0, DateTime.UtcNow + LockoutDuration);
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => AuthenticateFrom(DeviceHash, "alice", UserFactory.Password));
+
+        Assert.Equal("Invalid credentials.", exception.Message);
+        Assert.Null(user.LastLoginAt);
+        await _repository.DidNotReceive().RegisterFailedDeviceLoginAsync(
+            Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+        _passwordHasher.Received(1).Verify(UserFactory.Password, UserFactory.PasswordHash);
+    }
+
+    [Fact]
+    public async Task Authenticate_FromDeviceTrustedBeforeThePasswordChanged_IsTreatedAsUntrusted()
+    {
+        (User user, _) = GivenUserOnTrustedDevice();
+        user.DistrustAllDevices(DateTime.UtcNow);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => AuthenticateFrom(DeviceHash, "alice", "senha-errada"));
+
+        await _repository.Received(1).RegisterFailedLoginAsync(
+            user.Id, MaxFailedAttempts, LockoutDuration, Arg.Any<DateTime>(), Ct);
+        await _repository.DidNotReceive().RegisterFailedDeviceLoginAsync(
+            Arg.Any<Guid>(), Arg.Any<int>(), Arg.Any<TimeSpan>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Authenticate_FromExpiredTrustedDevice_IsTreatedAsUntrusted()
+    {
+        User user = GivenUserWithLogin();
+        user.TrustDevice(DeviceHash, DateTime.UtcNow.AddMinutes(1), DateTime.UtcNow.AddDays(-180));
+        // Expired one minute from now: authenticate as of two minutes from now.
+        AuthenticationResult result = await _service.Authenticate(
+            "alice", UserFactory.Password, DeviceHash, MaxFailedAttempts, LockoutDuration, DateTime.UtcNow.AddMinutes(2), Ct);
+
+        Assert.Null(result.TrustedDevice);
+    }
+
+    [Fact]
+    public async Task ChangePassword_EndsEveryOtherSessionAndDistrustsEveryDevice()
+    {
+        User user = GivenExistingUser();
+        DateTime now = DateTime.UtcNow;
+        UserSession mine = user.StartSession("hash-1", now.AddDays(7), now);
+        UserSession stolen = user.StartSession("hash-2", now.AddDays(7), now);
+        TrustedDevice device = user.TrustDevice(DeviceHash, now.AddDays(180), now.AddMinutes(-1));
+        ChangePasswordCommand command = new() { CurrentPassword = UserFactory.Password, NewPassword = "Outra-Senha-456" };
+
+        await _service.ChangePassword(user.Id, command, mine.FamilyId, now, Ct);
+
+        Assert.False(mine.IsRevoked);
+        Assert.Equal(SessionRevocationReasonEnum.PasswordChanged, stolen.RevocationReason);
+        Assert.False(user.Trusts(device, now));
+        // Loaded with its sessions: GetAsync would leave RevokeAllSessions nothing to revoke.
+        await _repository.Received(1).GetWithActiveSessionsAsync(user.Id, now, Ct);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WithoutCurrentSession_EndsThemAll()
+    {
+        // An access token issued before the sid claim existed: no way to tell which session is this one.
+        User user = GivenExistingUser();
+        UserSession session = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
+        ChangePasswordCommand command = new() { CurrentPassword = UserFactory.Password, NewPassword = "Outra-Senha-456" };
+
+        await _service.ChangePassword(user.Id, command, null, DateTime.UtcNow, Ct);
+
+        Assert.True(session.IsRevoked);
+    }
+
+    [Fact]
+    public async Task ChangePassword_WithWrongCurrentPassword_KeepsEverySession()
+    {
+        User user = GivenExistingUser();
+        UserSession session = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
+        ChangePasswordCommand command = new() { CurrentPassword = "senha-errada", NewPassword = "Outra-Senha-456" };
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.ChangePassword(user.Id, command, null, DateTime.UtcNow, Ct));
+
+        Assert.False(session.IsRevoked);
+        Assert.Null(user.TrustedDevicesValidAfter);
+    }
+
+    [Theory]
+    [InlineData(UserStatusEnum.Suspended)]
+    [InlineData(UserStatusEnum.Inactive)]
+    [InlineData(UserStatusEnum.Deleted)]
+    public async Task ChangeStatus_AwayFromActive_EndsEverySession(UserStatusEnum status)
+    {
+        User user = GivenExistingUser();
+        UserSession session = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
+
+        await _service.ChangeStatus(user.Id, status, AdminId, DateTime.UtcNow, Ct);
+
+        Assert.Equal(SessionRevocationReasonEnum.AccountInactive, session.RevocationReason);
+    }
+
+    [Fact]
+    public async Task ChangeStatus_ToActive_KeepsSessions()
+    {
+        User user = GivenExistingUser();
+        UserSession session = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
+
+        await _service.ChangeStatus(user.Id, UserStatusEnum.Active, AdminId, DateTime.UtcNow, Ct);
+
+        Assert.False(session.IsRevoked);
+    }
+
+    private static readonly TimeSpan Grace = TimeSpan.FromSeconds(30);
+
+    private Task<ConsumedSession> ConsumeSession(string refreshTokenHash, DateTime utcNow)
+        => _service.ConsumeSession(refreshTokenHash, utcNow, Grace, Ct);
+
+    [Fact]
+    public async Task ConsumeSession_WithActiveSession_ReturnsOwnerAndSessionStillActive()
     {
         User user = UserFactory.Create();
         UserSession session = GivenSession(user, "hash-1");
 
-        User result = await _service.ConsumeSession("hash-1", DateTime.UtcNow, Ct);
+        ConsumedSession result = await ConsumeSession("hash-1", DateTime.UtcNow);
 
-        Assert.Same(user, result);
-        Assert.True(session.IsRevoked);
+        Assert.Same(user, result.User);
+        Assert.Same(session, result.Session);
+        // The caller rotates it: revoking here would leave the rotation nothing to revoke.
+        Assert.False(session.IsRevoked);
     }
 
     [Fact]
     public async Task ConsumeSession_WithUnknownHash_ThrowsInvalidSession()
     {
         UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => _service.ConsumeSession("unknown-hash", DateTime.UtcNow, Ct));
+            () => ConsumeSession("unknown-hash", DateTime.UtcNow));
 
         Assert.Equal("Invalid or expired session.", exception.Message);
     }
 
     [Fact]
-    public async Task ConsumeSession_WithRevokedSession_RevokesEverySessionAndReportsReuse()
+    public async Task ConsumeSession_WithRotatedTokenAfterGracePeriod_RevokesEverySessionAndReportsReuse()
     {
         User user = UserFactory.Create();
         UserSession stolen = GivenSession(user, "hash-1");
-        UserSession current = GivenSession(user, "hash-2");
-        stolen.Revoke();
+        DateTime now = DateTime.UtcNow;
+        UserSession current = user.RotateSession(stolen, "hash-2", now.AddDays(7), now - Grace);
 
         RefreshTokenReuseException exception = await Assert.ThrowsAsync<RefreshTokenReuseException>(
-            () => _service.ConsumeSession("hash-1", DateTime.UtcNow, Ct));
+            () => ConsumeSession("hash-1", now));
 
         Assert.Equal(user.Id, exception.UserId);
         // The client sees the same message as for any invalid session.
         Assert.Equal("Invalid or expired session.", exception.Message);
-        Assert.True(current.IsRevoked);
+        Assert.Equal(SessionRevocationReasonEnum.TokenReuse, current.RevocationReason);
     }
 
     [Fact]
-    public async Task ConsumeSession_WithExpiredSession_RevokesItAndThrows()
+    public async Task ConsumeSession_WithRotatedTokenWithinGracePeriod_RefusesWithoutRevokingTheReplacement()
+    {
+        // A retry whose response got lost, or a second tab that read the cookie just before the
+        // rotation: the same token twice in a few seconds is not theft.
+        User user = UserFactory.Create();
+        UserSession previous = GivenSession(user, "hash-1");
+        DateTime now = DateTime.UtcNow;
+        UserSession current = user.RotateSession(previous, "hash-2", now.AddDays(7), now.AddSeconds(-5));
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => ConsumeSession("hash-1", now));
+
+        Assert.IsNotType<RefreshTokenReuseException>(exception);
+        Assert.False(current.IsRevoked);
+    }
+
+    [Theory]
+    [InlineData(SessionRevocationReasonEnum.Logout)]
+    [InlineData(SessionRevocationReasonEnum.LogoutEverywhere)]
+    [InlineData(SessionRevocationReasonEnum.PasswordChanged)]
+    [InlineData(SessionRevocationReasonEnum.Expired)]
+    [InlineData(SessionRevocationReasonEnum.AccountInactive)]
+    [InlineData(SessionRevocationReasonEnum.TokenReuse)]
+    [InlineData(SessionRevocationReasonEnum.Unknown)]
+    public async Task ConsumeSession_WithTokenEndedForAnyReasonButRotation_RefusesWithoutRevokingOthers(SessionRevocationReasonEnum reason)
+    {
+        // "Sign out everywhere" on the phone, then a new login there: the laptop's stale cookie must
+        // not be taken for a stolen token and end the phone's new session.
+        User user = UserFactory.Create();
+        UserSession stale = GivenSession(user, "hash-1");
+        UserSession other = GivenSession(user, "hash-2");
+        stale.Revoke(reason, DateTime.UtcNow.AddHours(-1));
+
+        UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
+            () => ConsumeSession("hash-1", DateTime.UtcNow));
+
+        Assert.IsNotType<RefreshTokenReuseException>(exception);
+        Assert.Equal("Invalid or expired session.", exception.Message);
+        Assert.False(other.IsRevoked);
+    }
+
+    [Fact]
+    public async Task ConsumeSession_WithExpiredSession_RevokesItAsExpiredAndThrows()
     {
         User user = UserFactory.Create();
         UserSession session = GivenSession(user, "hash-1");
 
         UnauthorizedAccessException exception = await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => _service.ConsumeSession("hash-1", DateTime.UtcNow.AddDays(8), Ct));
+            () => ConsumeSession("hash-1", DateTime.UtcNow.AddDays(8)));
 
         Assert.Equal("Invalid or expired session.", exception.Message);
-        Assert.True(session.IsRevoked);
+        Assert.Equal(SessionRevocationReasonEnum.Expired, session.RevocationReason);
     }
 
     [Fact]
-    public async Task ConsumeSession_WhenAccountIsNotActive_RevokesItAndThrows()
+    public async Task ConsumeSession_WhenAccountIsNotActive_RevokesEverySessionAndThrows()
     {
         User user = UserFactory.Create();
         UserSession session = GivenSession(user, "hash-1");
+        UserSession other = GivenSession(user, "hash-2");
         user.Suspend();
 
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(
-            () => _service.ConsumeSession("hash-1", DateTime.UtcNow, Ct));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ConsumeSession("hash-1", DateTime.UtcNow));
 
-        Assert.True(session.IsRevoked);
+        Assert.Equal(SessionRevocationReasonEnum.AccountInactive, session.RevocationReason);
+        Assert.Equal(SessionRevocationReasonEnum.AccountInactive, other.RevocationReason);
     }
 
     [Fact]
-    public async Task EndSession_RevokesTheSession()
+    public async Task ConsumeSession_LoadsSessionsAsOfTheGivenTime()
+    {
+        DateTime now = DateTime.UtcNow;
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ConsumeSession("hash-1", now));
+
+        await _repository.Received(1).GetBySessionTokenHashAsync("hash-1", now, Ct);
+    }
+
+    [Fact]
+    public async Task EndSession_RevokesTheSessionAsLogout()
     {
         User user = UserFactory.Create();
         UserSession session = GivenSession(user, "hash-1");
+        DateTime now = DateTime.UtcNow;
 
-        await _service.EndSession("hash-1", Ct);
+        await _service.EndSession("hash-1", now, Ct);
 
-        Assert.True(session.IsRevoked);
+        Assert.Equal(SessionRevocationReasonEnum.Logout, session.RevocationReason);
+        Assert.Equal(now, session.RevokedAt);
     }
 
     [Fact]
     public async Task EndSession_WithUnknownHash_DoesNothing()
     {
-        await _service.EndSession("unknown-hash", Ct);
+        await _service.EndSession("unknown-hash", DateTime.UtcNow, Ct);
     }
 
     [Fact]
-    public async Task EndAllSessions_RevokesEveryLoadedSession()
+    public async Task EndAllSessions_RevokesEveryLoadedSessionAsLogoutEverywhere()
     {
         User user = UserFactory.Create();
         user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
         user.StartSession("hash-2", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
-        _repository.GetWithActiveSessionsAsync(user.Id, Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
+        _repository.GetWithActiveSessionsAsync(user.Id, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(user));
 
-        await _service.EndAllSessions(user.Id, Ct);
+        await _service.EndAllSessions(user.Id, DateTime.UtcNow, Ct);
 
-        Assert.All(user.Sessions, session => Assert.True(session.IsRevoked));
+        Assert.All(user.Sessions, session => Assert.Equal(SessionRevocationReasonEnum.LogoutEverywhere, session.RevocationReason));
         await _repository.DidNotReceive().GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
     public async Task EndAllSessions_WhenUserDoesNotExist_DoesNothing()
     {
-        await _service.EndAllSessions(Guid.NewGuid(), Ct);
+        await _service.EndAllSessions(Guid.NewGuid(), DateTime.UtcNow, Ct);
     }
 
     private const string GitHubUserId = "583231";
@@ -699,9 +941,11 @@ public class UserServiceTests
     {
         User user = GivenLinkedUser();
 
-        User result = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        ExternalSignInResult signIn = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        User result = signIn.User;
 
         Assert.Same(user, result);
+        Assert.False(signIn.LinkedToExistingAccount);
         UserIdentity identity = Assert.Single(user.Identities);
         Assert.Equal("Alice@Example.com", identity.ProviderEmail);
         Assert.Equal("Alice-Dev", identity.ProviderUsername);
@@ -718,7 +962,7 @@ public class UserServiceTests
     {
         User user = GivenLinkedUser();
 
-        User result = await _service.ExternalSignIn(GitHubLogin() with { Email = null, EmailVerified = false }, Ct);
+        User result = (await _service.ExternalSignIn(GitHubLogin() with { Email = null, EmailVerified = false }, Ct)).User;
 
         Assert.Same(user, result);
     }
@@ -750,13 +994,16 @@ public class UserServiceTests
     }
 
     [Fact]
-    public async Task ExternalSignIn_WithEmailOfConfirmedLocalAccount_LinksTheIdentity()
+    public async Task ExternalSignIn_WithEmailOfConfirmedLocalAccount_LinksTheIdentityAndSaysSo()
     {
         User user = GivenUserWithEmail(emailVerified: true);
 
-        User result = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        ExternalSignInResult signIn = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        User result = signIn.User;
 
         Assert.Same(user, result);
+        // The owner gets an e-mail: that provider account now opens their account too.
+        Assert.True(signIn.LinkedToExistingAccount);
         UserIdentity identity = Assert.Single(user.Identities);
         Assert.Equal(AuthProviderEnum.GitHub, identity.Provider);
         Assert.Equal(GitHubUserId, identity.ProviderUserId);
@@ -767,6 +1014,20 @@ public class UserServiceTests
         Assert.Null(user.AvatarUrl);
         await _repository.Received(1).GetByEmailAsync("alice@example.com", Ct);
         await _repository.DidNotReceive().InsertAsync(Arg.Any<User>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExternalSignIn_WithEmailOfAnAdministrator_RefusesToLink()
+    {
+        User admin = GivenUserWithEmail(emailVerified: true);
+        admin.SetRole(UserRoleEnum.Admin);
+
+        ExternalAccountConflictException exception = await Assert.ThrowsAsync<ExternalAccountConflictException>(
+            () => _service.ExternalSignIn(GitHubLogin(), Ct));
+
+        Assert.Equal("An administrator account cannot be linked to an external provider.", exception.Message);
+        Assert.Empty(admin.Identities);
+        Assert.Null(admin.LastLoginAt);
     }
 
     [Fact]
@@ -795,7 +1056,11 @@ public class UserServiceTests
     [Fact]
     public async Task ExternalSignIn_WithNewEmail_CreatesConfirmedAccountWithoutPassword()
     {
-        User user = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        ExternalSignInResult signIn = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        User user = signIn.User;
+
+        // Nobody else to notify: the account was just created by this very sign-in.
+        Assert.False(signIn.LinkedToExistingAccount);
 
         Assert.Equal("alice-dev", user.Username);
         Assert.Equal("Alice Silva", user.DisplayName);
@@ -817,7 +1082,7 @@ public class UserServiceTests
     [InlineData("Alice 🚀")]
     public async Task ExternalSignIn_WithUnusableProviderName_UsesTheUsernameAsDisplayName(string? displayName)
     {
-        User user = await _service.ExternalSignIn(GitHubLogin() with { Username = "alice.silva", DisplayName = displayName }, Ct);
+        User user = (await _service.ExternalSignIn(GitHubLogin() with { Username = "alice.silva", DisplayName = displayName }, Ct)).User;
 
         Assert.Equal("alice_silva", user.Username);
         Assert.Equal("alice silva", user.DisplayName);
@@ -835,7 +1100,7 @@ public class UserServiceTests
             ProfileUrl = "https://github.com/should-be-ignored",
         };
 
-        User user = await _service.ExternalSignIn(command, Ct);
+        User user = (await _service.ExternalSignIn(command, Ct)).User;
 
         Assert.Equal("maria_souza", user.Username);
         Assert.Null(user.GithubUrl);
@@ -847,7 +1112,7 @@ public class UserServiceTests
     {
         _repository.GetByUsernameAsync("alice-dev", Arg.Any<CancellationToken>()).Returns(Task.FromResult(UserFactory.Create()));
 
-        User user = await _service.ExternalSignIn(GitHubLogin(), Ct);
+        User user = (await _service.ExternalSignIn(GitHubLogin(), Ct)).User;
 
         Assert.Matches(@"^alice-dev\d{4}$", user.Username);
     }
@@ -855,7 +1120,7 @@ public class UserServiceTests
     [Fact]
     public async Task ExternalSignIn_WhenSeedHasNoUsableCharacters_FallsBackToUser()
     {
-        User user = await _service.ExternalSignIn(GitHubLogin() with { Username = null, Email = "+++@example.com" }, Ct);
+        User user = (await _service.ExternalSignIn(GitHubLogin() with { Username = null, Email = "+++@example.com" }, Ct)).User;
 
         Assert.Equal("user", user.Username);
     }

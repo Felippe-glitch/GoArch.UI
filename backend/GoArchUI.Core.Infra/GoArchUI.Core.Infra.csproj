@@ -18,6 +18,10 @@
          actually built against 10.0.11, producing an MSB3277 version-conflict warning. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.11" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <!-- Pinned above the transitive versions (DataProtection, MailKit), which carry known advisories:
+         EncryptedXml is what encrypts the Data Protection key ring at rest. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.13" />
     <!-- Design-time only: powers `dotnet ef migrations add/database update` via
          GoArchUIDbContextFactory below. Not needed at runtime. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">

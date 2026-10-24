@@ -1,0 +1,14 @@
+<main class="bg-background flex min-h-screen items-center justify-center px-4">
+  <hlm-card class="w-full max-w-sm">
+    <hlm-card-header>
+      <h3 hlmCardTitle>Login realizado com sucesso!</h3>
+      <p hlmCardDescription>Olá, {{ auth.user()?.displayName }} ({{ auth.user()?.email }})</p>
+    </hlm-card-header>
+
+    <hlm-card-footer>
+      <button hlmBtn variant="outline" class="w-full" [disabled]="loggingOut()" (click)="logout()">
+        {{ loggingOut() ? 'Saindo...' : 'Sair' }}
+      </button>
+    </hlm-card-footer>
+  </hlm-card>
+</main>

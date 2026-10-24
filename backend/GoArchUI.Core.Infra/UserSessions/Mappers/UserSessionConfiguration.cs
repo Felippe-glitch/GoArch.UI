@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSessions.Enums;
+using GoArchUI.Core.Infra.Common.Converters;
 
 namespace GoArchUI.Core.Infra.UserSessions.Mappers;
 
@@ -19,6 +21,10 @@ public class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
 
         builder.Property(s => s.UserId)
             .HasColumnName("user_id")
+            .IsRequired();
+
+        builder.Property(s => s.FamilyId)
+            .HasColumnName("family_id")
             .IsRequired();
 
         builder.Property(s => s.RefreshTokenHash)
@@ -41,8 +47,17 @@ public class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
             .HasColumnName("expires_at")
             .IsRequired();
 
+        builder.Property(s => s.AbsoluteExpiresAt)
+            .HasColumnName("absolute_expires_at")
+            .IsRequired();
+
         builder.Property(s => s.RevokedAt)
             .HasColumnName("revoked_at");
+
+        builder.Property(s => s.RevocationReason)
+            .HasColumnName("revocation_reason")
+            .HasConversion<UpperCaseEnumConverter<SessionRevocationReasonEnum>>()
+            .HasMaxLength(30);
 
         // Concurrency token on PostgreSQL's system column xmin (changes on every UPDATE), as a shadow
         // property so the domain doesn't carry it. Two refreshes presenting the same token both read
@@ -55,7 +70,10 @@ public class UserSessionConfiguration : IEntityTypeConfiguration<UserSession>
             .IsConcurrencyToken();
 
         builder.HasIndex(s => s.RefreshTokenHash).IsUnique();
+        // The cleanup job deletes by expiration.
+        builder.HasIndex(s => s.ExpiresAt);
 
         builder.Ignore(s => s.IsRevoked);
+        builder.Ignore(s => s.WasRotated);
     }
 }

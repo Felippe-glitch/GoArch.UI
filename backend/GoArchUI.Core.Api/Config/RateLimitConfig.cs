@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 
 using Microsoft.AspNetCore.RateLimiting;
@@ -9,8 +11,9 @@ using GoArchUI.Core.IoC.Config.Cache;
 namespace GoArchUI.Core.Api.Config;
 
 /// <summary>
-/// Global per-IP rate limiting, plus a stricter policy for the authentication endpoints. Values
-/// live under <c>RateLimit</c>. Lives in the API project because it depends on the ASP.NET Core
+/// Global per-client rate limiting, plus a strict policy for credential checks (login, registration,
+/// password change) and a looser one for session upkeep (refresh, logout). Values live under
+/// <c>RateLimit</c>. A client is an IPv4 address or an IPv6 /64. Lives in the API project because it depends on the ASP.NET Core
 /// framework (RateLimiting/HttpOverrides).
 /// <para>
 /// With <c>ConnectionStrings:Redis</c> the counters live in Redis, shared by every instance;
@@ -23,6 +26,12 @@ public static class RateLimitConfig
     /// <summary>Name of the strict policy for the authentication endpoints.</summary>
     public const string AuthPolicyName = "auth";
 
+    /// <summary>
+    /// Name of the policy for refresh and logout. Kept apart from <see cref="AuthPolicyName"/> so that
+    /// several users behind one NAT, each refreshing every few minutes, don't spend the login budget.
+    /// </summary>
+    public const string SessionPolicyName = "session";
+
     private const string GlobalPolicyKey = "global";
 
     public static IServiceCollection AddCustomRateLimiter(this IServiceCollection services, IConfiguration configuration)
@@ -34,6 +43,10 @@ public static class RateLimitConfig
         // Strict policy for login/refresh/registration: reduces credential brute-forcing.
         int authPermitLimit = configuration.GetValue("RateLimit:Auth:PermitLimit", 10);
         TimeSpan authWindow = TimeSpan.FromSeconds(configuration.GetValue("RateLimit:Auth:WindowSeconds", 60));
+
+        // Refresh/logout: no password involved, so only abuse needs bounding, not guessing.
+        int sessionPermitLimit = configuration.GetValue("RateLimit:Session:PermitLimit", 30);
+        TimeSpan sessionWindow = TimeSpan.FromSeconds(configuration.GetValue("RateLimit:Session:WindowSeconds", 60));
 
         bool useRedis = RedisConfig.IsConfigured(configuration);
 
@@ -50,6 +63,9 @@ public static class RateLimitConfig
             // request must pass both), narrowing authentication attempts further by IP.
             options.AddPolicy(AuthPolicyName, context =>
                 CreatePartition(context, AuthPolicyName, authPermitLimit, authWindow, queueLimit: 0, useRedis));
+
+            options.AddPolicy(SessionPolicyName, context =>
+                CreatePartition(context, SessionPolicyName, sessionPermitLimit, sessionWindow, queueLimit: 0, useRedis));
 
             options.OnRejected = async (context, cancellationToken) =>
             {
@@ -69,7 +85,7 @@ public static class RateLimitConfig
     private static RateLimitPartition<string> CreatePartition(
         HttpContext context, string policy, int permitLimit, TimeSpan window, int queueLimit, bool useRedis)
     {
-        string clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        string clientIp = ClientKey(context.Connection.RemoteIpAddress);
 
         if (!useRedis)
             return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
@@ -96,5 +112,26 @@ public static class RateLimitConfig
                     Window = window,
                 }),
                 logger));
+    }
+
+    /// <summary>
+    /// Who a request counts against. An IPv6 subscriber usually holds a whole /64 (2^64 addresses),
+    /// so counting each address apart would hand anyone a fresh budget per request; the /64 is the
+    /// smallest block one client can be assumed not to control more of.
+    /// </summary>
+    private static string ClientKey(IPAddress? address)
+    {
+        if (address is null)
+            return "unknown";
+
+        if (address.IsIPv4MappedToIPv6)
+            address = address.MapToIPv4();
+
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+            return address.ToString();
+
+        byte[] bytes = address.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return $"{new IPAddress(bytes)}/64";
     }
 }

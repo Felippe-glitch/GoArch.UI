@@ -66,14 +66,17 @@ public class UserController(IUserAppService userAppService) : ControllerBase
         => Ok(await userAppService.EditAsync(User.GetUserId(), request, cancellationToken));
 
     /// <summary>Changes the authenticated user's password.</summary>
+    /// <remarks>Ends every other session (this device stays signed in) and stops trusting every device.</remarks>
     [HttpPut("me/password")]
+    // Same budget as login: a stolen access token must not buy unlimited guesses at the current password.
+    [EnableRateLimiting(RateLimitConfig.AuthPolicyName)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> ChangeMyPassword(ChangePasswordRequest request, CancellationToken cancellationToken)
     {
-        await userAppService.ChangePasswordAsync(User.GetUserId(), request, cancellationToken);
+        await userAppService.ChangePasswordAsync(User.GetUserId(), request, User.GetSessionFamilyId(), cancellationToken);
         return NoContent();
     }
 

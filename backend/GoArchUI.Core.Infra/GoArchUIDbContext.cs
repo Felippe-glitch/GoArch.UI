@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.UserSessions.Entity;
@@ -21,6 +22,7 @@ public class GoArchUIDbContext(DbContextOptions<GoArchUIDbContext> options, Post
     public DbSet<EmailVerificationToken> EmailVerificationTokens => Set<EmailVerificationToken>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<UserSetting> UserSettings => Set<UserSetting>();
+    public DbSet<TrustedDevice> TrustedDevices => Set<TrustedDevice>();
     public DbSet<OutboxEmail> EmailOutbox => Set<OutboxEmail>();
     /// <summary>ASP.NET Data Protection key ring, shared by every API instance (see DataProtectionKeyConfiguration).</summary>
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();

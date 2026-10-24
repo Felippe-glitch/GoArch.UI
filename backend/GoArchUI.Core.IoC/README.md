@@ -86,6 +86,32 @@ configured, the browser blocks cross-origin calls — check the env var in that 
 - `AddJobs` registers the background jobs from `GoArchUI.Core.Jobs` as hosted services, running
   inside the API process (see that project's README).
 
+## Data Protection keys at rest (`AddInfra`)
+
+The Data Protection key ring (it encrypts the OAuth state and the temporary `External` cookie)
+lives in the `data_protection_keys` table, so every instance shares it. Outside **Development** it
+must be encrypted there with a certificate, or **startup fails**: in plain text, read access to that
+table would be enough to forge the `External` cookie and sign in as anyone "through a provider".
+
+| Setting | Value |
+|---|---|
+| `DataProtection:Certificate` | the PFX (certificate + private key), base64 |
+| `DataProtection:CertificatePassword` | the PFX password |
+
+Generate one (valid for 10 years) and keep it with the other secrets, never in the database:
+
+```bash
+openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=goarch-dataprotection" \
+  -keyout dp-key.pem -out dp-cert.pem
+openssl pkcs12 -export -inkey dp-key.pem -in dp-cert.pem -out dp.pfx -passout pass:<password>
+base64 -w0 dp.pfx        # → DataProtection__Certificate
+rm dp-key.pem dp-cert.pem dp.pfx
+```
+
+Losing or replacing the certificate only costs the external logins in flight (the keys protect
+5-minute data): delete the rows of `data_protection_keys` and the next request writes a new key.
+In Development the setting is optional; without it the keys are stored unencrypted.
+
 ## Rules
 - Every new dependency gets registered here (otherwise DI fails at runtime).
 - Secrets (DB, JWT) come from env vars/`appsettings.*` — **never** hardcode them.

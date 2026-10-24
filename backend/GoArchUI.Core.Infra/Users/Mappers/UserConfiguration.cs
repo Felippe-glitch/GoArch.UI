@@ -89,8 +89,14 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasDefaultValue(0)
             .ValueGeneratedNever();
 
+        builder.Property(u => u.LastFailedLoginAt)
+            .HasColumnName("last_failed_login_at");
+
         builder.Property(u => u.LockoutEnd)
             .HasColumnName("lockout_end");
+
+        builder.Property(u => u.TrustedDevicesValidAfter)
+            .HasColumnName("trusted_devices_valid_after");
 
         builder.Property(u => u.DeletedAt)
             .HasColumnName("deleted_at");
@@ -125,6 +131,11 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasForeignKey(t => t.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasMany(u => u.TrustedDevices)
+            .WithOne()
+            .HasForeignKey(d => d.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+
         // 1:1 and tiny: always loaded with the user, so responses never come back with null settings.
         builder.Navigation(u => u.Settings).AutoInclude();
 
@@ -132,5 +143,6 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Navigation(u => u.Sessions).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(u => u.EmailVerificationTokens).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(u => u.PasswordResetTokens).UsePropertyAccessMode(PropertyAccessMode.Field);
+        builder.Navigation(u => u.TrustedDevices).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }

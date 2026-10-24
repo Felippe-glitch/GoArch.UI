@@ -5,10 +5,12 @@ using System.Text.RegularExpressions;
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSessions.Enums;
 using GoArchUI.Core.Domain.UserSettings.Entity;
 
 namespace GoArchUI.Core.Domain.Users.Entity;
@@ -35,7 +37,11 @@ public class User
     public virtual DateTime? DeletedAt { get; protected set; }
     /// <summary>Failed logins only ever grow through <c>IUserRepository.RegisterFailedLoginAsync</c>, atomically in the database.</summary>
     public virtual int FailedLoginCount { get; protected set; }
+    /// <summary>Failures older than the lockout duration no longer count towards the next lockout.</summary>
+    public virtual DateTime? LastFailedLoginAt { get; protected set; }
     public virtual DateTime? LockoutEnd { get; protected set; }
+    /// <summary>Devices trusted up to this instant no longer are (set when the password changes).</summary>
+    public virtual DateTime? TrustedDevicesValidAfter { get; protected set; }
     public virtual UserSetting Settings { get; protected set; }
 
     public const int UsernameMaxLength = 50;
@@ -53,10 +59,12 @@ public class User
     private readonly List<UserSession> _sessions = [];
     private readonly List<EmailVerificationToken> _emailVerificationTokens = [];
     private readonly List<PasswordResetToken> _passwordResetTokens = [];
+    private readonly List<TrustedDevice> _trustedDevices = [];
     public virtual IReadOnlyCollection<UserIdentity> Identities => _identities.AsReadOnly();
     public virtual IReadOnlyCollection<UserSession> Sessions => _sessions.AsReadOnly();
     public virtual IReadOnlyCollection<EmailVerificationToken> EmailVerificationTokens => _emailVerificationTokens.AsReadOnly();
     public virtual IReadOnlyCollection<PasswordResetToken> PasswordResetTokens => _passwordResetTokens.AsReadOnly();
+    public virtual IReadOnlyCollection<TrustedDevice> TrustedDevices => _trustedDevices.AsReadOnly();
 
     public virtual bool IsActive => Status == UserStatusEnum.Active;
     public virtual bool IsLockedOut(DateTime utcNow) => LockoutEnd.HasValue && LockoutEnd.Value > utcNow;
@@ -254,11 +262,27 @@ public class User
         Touch();
     }
 
+    /// <summary>A successful login from an untrusted client (or a provider): clears the account-wide failures.</summary>
     public virtual void RegisterLogin()
     {
         LastLoginAt = DateTime.UtcNow;
         FailedLoginCount = 0;
+        LastFailedLoginAt = null;
         LockoutEnd = null;
+        Touch();
+    }
+
+    /// <summary>
+    /// A successful login from a trusted device: clears that device's failures only. The account-wide
+    /// lockout stays, since whoever is guessing elsewhere has not gone away.
+    /// </summary>
+    public virtual void RegisterLogin(TrustedDevice device, DateTime utcNow)
+    {
+        if (!_trustedDevices.Contains(device))
+            throw new ArgumentException("The device is not one of this user's.", nameof(device));
+
+        device.RegisterLogin(utcNow);
+        LastLoginAt = utcNow;
         Touch();
     }
 
@@ -281,19 +305,79 @@ public class User
     public virtual UserIdentity FindIdentity(AuthProviderEnum provider, string providerUserId)
         => _identities.SingleOrDefault(i => i.Provider == provider && i.ProviderUserId == providerUserId);
 
-    public virtual UserSession StartSession(string refreshTokenHash, DateTime expiresAt, DateTime utcNow, IPAddress ipAddress = null, string userAgent = null)
+    /// <summary>
+    /// Opens the first session of a login. <paramref name="absoluteExpiresAt"/> bounds every rotation
+    /// that follows; when omitted, the chain ends at <paramref name="expiresAt"/>.
+    /// </summary>
+    public virtual UserSession StartSession(
+        string refreshTokenHash,
+        DateTime expiresAt,
+        DateTime utcNow,
+        IPAddress ipAddress = null,
+        string userAgent = null,
+        DateTime? absoluteExpiresAt = null)
     {
-        UserSession session = new(Id, refreshTokenHash, expiresAt, utcNow, ipAddress, userAgent);
+        UserSession session = new(Id, refreshTokenHash, expiresAt, absoluteExpiresAt ?? expiresAt, familyId: null, utcNow, ipAddress, userAgent);
         _sessions.Add(session);
         return session;
     }
 
-    public virtual void RevokeAllSessions()
+    /// <summary>
+    /// Replaces <paramref name="current"/> (revoked as rotated) with a new session of the same family.
+    /// The new one never outlives the family's absolute expiration, however often it is refreshed.
+    /// </summary>
+    public virtual UserSession RotateSession(
+        UserSession current,
+        string refreshTokenHash,
+        DateTime expiresAt,
+        DateTime utcNow,
+        IPAddress ipAddress = null,
+        string userAgent = null)
+    {
+        if (!_sessions.Contains(current))
+            throw new ArgumentException("The session is not one of this user's.", nameof(current));
+        if (!current.IsActive(utcNow))
+            throw new InvalidOperationException("Only an active session can be rotated.");
+
+        current.Revoke(SessionRevocationReasonEnum.Rotated, utcNow);
+
+        UserSession next = new(Id, refreshTokenHash, expiresAt, current.AbsoluteExpiresAt, current.FamilyId, utcNow, ipAddress, userAgent);
+        _sessions.Add(next);
+        return next;
+    }
+
+    /// <summary>Revokes every loaded session, except those of <paramref name="exceptFamilyId"/> (the caller's own device).</summary>
+    public virtual void RevokeAllSessions(SessionRevocationReasonEnum reason, DateTime utcNow, Guid? exceptFamilyId = null)
     {
         foreach (UserSession session in _sessions)
         {
-            session.Revoke();
+            if (session.FamilyId != exceptFamilyId)
+                session.Revoke(reason, utcNow);
         }
+    }
+
+    public virtual TrustedDevice TrustDevice(string tokenHash, DateTime expiresAt, DateTime utcNow)
+    {
+        TrustedDevice device = new(Id, tokenHash, expiresAt, utcNow);
+        _trustedDevices.Add(device);
+        return device;
+    }
+
+    public virtual TrustedDevice FindTrustedDevice(string tokenHash)
+        => tokenHash is null ? null : _trustedDevices.SingleOrDefault(d => d.TokenHash == tokenHash);
+
+    /// <summary>Not expired and trusted after the last password change.</summary>
+    public virtual bool Trusts(TrustedDevice device, DateTime utcNow)
+        => device is not null
+           && _trustedDevices.Contains(device)
+           && !device.IsExpired(utcNow)
+           && (TrustedDevicesValidAfter is null || device.CreatedAt > TrustedDevicesValidAfter);
+
+    /// <summary>Every device trusted so far must prove itself again with a successful login.</summary>
+    public virtual void DistrustAllDevices(DateTime utcNow)
+    {
+        TrustedDevicesValidAfter = utcNow;
+        Touch();
     }
 
     public virtual UserSession FindSession(string refreshTokenHash)

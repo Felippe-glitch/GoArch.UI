@@ -19,21 +19,9 @@ public static class RefreshTokenCookie
     }
 
     public static void Append(HttpContext context, AuthResult result)
-        => context.Response.Cookies.Append(Name, result.RefreshToken, BuildOptions(context, result.RefreshExpiresAt));
+        => context.Response.Cookies.Append(Name, result.RefreshToken, AuthCookieOptions.Build(context, Path, result.RefreshExpiresAt));
 
     /// <summary>Same options as <see cref="Append"/>: the browser only drops a cookie whose path matches.</summary>
     public static void Delete(HttpContext context)
-        => context.Response.Cookies.Delete(Name, BuildOptions(context, expires: null));
-
-    private static CookieOptions BuildOptions(HttpContext context, DateTimeOffset? expires) => new()
-    {
-        HttpOnly = true,
-        // Plain http is tolerated only in local development.
-        Secure = context.Request.IsHttps || !context.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment(),
-        // Also set by the external login callback at the end of a cross-site redirect chain: browsers
-        // store it there all the same, Strict only limits when it is sent back.
-        SameSite = SameSiteMode.Strict,
-        Path = Path,
-        Expires = expires,
-    };
+        => context.Response.Cookies.Delete(Name, AuthCookieOptions.Build(context, Path, expires: null));
 }

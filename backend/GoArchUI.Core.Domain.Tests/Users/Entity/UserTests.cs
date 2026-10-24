@@ -3,7 +3,9 @@ using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSessions.Enums;
 
 namespace GoArchUI.Core.Domain.Tests.Users.Entity;
 
@@ -573,10 +575,24 @@ public class UserTests
         user.StartSession("hash-2", expiresAt, DateTime.UtcNow);
         user.StartSession("hash-3", expiresAt, DateTime.UtcNow);
 
-        user.RevokeAllSessions();
+        user.RevokeAllSessions(SessionRevocationReasonEnum.LogoutEverywhere, DateTime.UtcNow);
 
         Assert.Equal(3, user.Sessions.Count);
-        Assert.All(user.Sessions, session => Assert.True(session.IsRevoked));
+        Assert.All(user.Sessions, session => Assert.Equal(SessionRevocationReasonEnum.LogoutEverywhere, session.RevocationReason));
+    }
+
+    [Fact]
+    public void RevokeAllSessions_SparesTheExceptedFamily()
+    {
+        User user = UserFactory.Create();
+        DateTime now = DateTime.UtcNow;
+        UserSession mine = user.StartSession("hash-1", now.AddDays(7), now);
+        UserSession other = user.StartSession("hash-2", now.AddDays(7), now);
+
+        user.RevokeAllSessions(SessionRevocationReasonEnum.PasswordChanged, now, exceptFamilyId: mine.FamilyId);
+
+        Assert.False(mine.IsRevoked);
+        Assert.Equal(SessionRevocationReasonEnum.PasswordChanged, other.RevocationReason);
     }
 
     [Fact]
@@ -584,12 +600,13 @@ public class UserTests
     {
         User user = UserFactory.Create();
         UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
-        revoked.Revoke();
+        revoked.Revoke(SessionRevocationReasonEnum.Rotated, DateTime.UtcNow);
         DateTime? revokedAt = revoked.RevokedAt;
 
-        user.RevokeAllSessions();
+        user.RevokeAllSessions(SessionRevocationReasonEnum.TokenReuse, DateTime.UtcNow.AddMinutes(1));
 
         Assert.Equal(revokedAt, revoked.RevokedAt);
+        Assert.True(revoked.WasRotated);
     }
 
     [Fact]
@@ -618,9 +635,97 @@ public class UserTests
         // Refresh reuse detection depends on finding a session that was already revoked.
         User user = UserFactory.Create();
         UserSession revoked = user.StartSession("hash-1", DateTime.UtcNow.AddDays(7), DateTime.UtcNow);
-        revoked.Revoke();
+        revoked.Revoke(SessionRevocationReasonEnum.Rotated, DateTime.UtcNow);
 
         Assert.Same(revoked, user.FindSession("hash-1"));
+    }
+
+    [Fact]
+    public void TrustDevice_AddsADeviceTheUserTrusts()
+    {
+        User user = UserFactory.Create();
+        DateTime now = DateTime.UtcNow;
+
+        TrustedDevice device = user.TrustDevice("device-hash", now.AddDays(180), now);
+
+        Assert.Same(device, Assert.Single(user.TrustedDevices));
+        Assert.Same(device, user.FindTrustedDevice("device-hash"));
+        Assert.True(user.Trusts(device, now));
+    }
+
+    [Fact]
+    public void FindTrustedDevice_WithoutHash_ReturnsNull()
+    {
+        User user = UserFactory.Create();
+        user.TrustDevice("device-hash", DateTime.UtcNow.AddDays(180), DateTime.UtcNow);
+
+        Assert.Null(user.FindTrustedDevice(null!));
+        Assert.Null(user.FindTrustedDevice("other-hash"));
+    }
+
+    [Fact]
+    public void Trusts_EndsWhenTheDeviceExpires()
+    {
+        User user = UserFactory.Create();
+        DateTime now = DateTime.UtcNow;
+        TrustedDevice device = user.TrustDevice("device-hash", now.AddDays(180), now);
+
+        Assert.True(user.Trusts(device, device.ExpiresAt.AddTicks(-1)));
+        Assert.False(user.Trusts(device, device.ExpiresAt));
+    }
+
+    [Fact]
+    public void Trusts_RejectsAnotherUsersDeviceAndNull()
+    {
+        DateTime now = DateTime.UtcNow;
+        TrustedDevice someoneElses = UserFactory.Create().TrustDevice("device-hash", now.AddDays(180), now);
+        User user = UserFactory.Create(username: "bob", email: "bob@example.com");
+
+        Assert.False(user.Trusts(someoneElses, now));
+        Assert.False(user.Trusts(null!, now));
+    }
+
+    [Fact]
+    public void DistrustAllDevices_EndsTrustInEveryDeviceSoFarButNotLaterOnes()
+    {
+        User user = UserFactory.Create();
+        DateTime now = DateTime.UtcNow;
+        TrustedDevice before = user.TrustDevice("hash-1", now.AddDays(180), now);
+
+        user.DistrustAllDevices(now.AddMinutes(1));
+        TrustedDevice after = user.TrustDevice("hash-2", now.AddDays(180), now.AddMinutes(2));
+
+        Assert.False(user.Trusts(before, now.AddMinutes(3)));
+        Assert.True(user.Trusts(after, now.AddMinutes(3)));
+    }
+
+    [Fact]
+    public void RegisterLogin_FromTrustedDevice_ClearsTheDeviceFailuresButNotTheAccountLockout()
+    {
+        DateTime now = DateTime.UtcNow;
+        DateTime lockoutEnd = now.AddMinutes(15);
+        User user = UserFactory.Create().WithLoginFailures(3, lockoutEnd);
+        TrustedDevice device = user.TrustDevice("device-hash", now.AddDays(180), now);
+
+        user.RegisterLogin(device, now);
+
+        Assert.Equal(now, user.LastLoginAt);
+        Assert.Equal(now, device.LastUsedAt);
+        Assert.Equal(0, device.FailedLoginCount);
+        // Whoever locked the account for strangers is still out there.
+        Assert.Equal(3, user.FailedLoginCount);
+        Assert.Equal(lockoutEnd, user.LockoutEnd);
+    }
+
+    [Fact]
+    public void RegisterLogin_FromAnotherUsersDevice_ThrowsArgumentException()
+    {
+        DateTime now = DateTime.UtcNow;
+        TrustedDevice someoneElses = UserFactory.Create().TrustDevice("device-hash", now.AddDays(180), now);
+        User user = UserFactory.Create(username: "bob", email: "bob@example.com");
+
+        Assert.Throws<ArgumentException>(() => user.RegisterLogin(someoneElses, now));
+        Assert.Null(user.LastLoginAt);
     }
 
     [Fact]

@@ -41,6 +41,20 @@ public static class AccountEmails
             action: ("Entrar no GoArch", loginUrl),
             footer: "Se não foi você, pode ignorar esta mensagem. Sua conta não foi alterada.");
 
+    /// <summary>Sent when a provider account gets linked to an account that already existed (matched by e-mail).</summary>
+    public static EmailMessage ExternalAccountLinked(User user, string provider, string loginUrl)
+        => Build(
+            user,
+            subject: $"Conta {provider} vinculada ao seu GoArch",
+            paragraphs:
+            [
+                $"Olá, {user.DisplayName}!",
+                $"Uma conta {provider} com este endereço de e-mail acabou de entrar no GoArch e foi vinculada à sua conta. A partir de agora, ela também dá acesso à sua conta.",
+                "Se foi você, não precisa fazer nada.",
+            ],
+            action: ("Entrar no GoArch", loginUrl),
+            footer: $"Se você não reconhece esse acesso, troque sua senha imediatamente (isso encerra as outras sessões) e avise o administrador do GoArch para desvincular a conta {provider}.");
+
     private static EmailMessage Build(User user, string subject, string[] paragraphs, (string Label, string Url) action, string footer)
     {
         string text = string.Join("\n\n", paragraphs) + $"\n\n{action.Label}: {action.Url}\n\n{footer}\n";

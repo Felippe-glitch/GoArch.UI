@@ -17,4 +17,11 @@ public static class ClaimsPrincipalExtensions
             ? id
             : throw new UnauthorizedAccessException("The access token does not identify a user.");
     }
+
+    /// <summary>
+    /// The session family (login) the access token was issued for, from the <c>sid</c> claim. Null for
+    /// tokens issued before the claim existed.
+    /// </summary>
+    public static Guid? GetSessionFamilyId(this ClaimsPrincipal principal)
+        => Guid.TryParse(principal.FindFirstValue(JwtRegisteredClaimNames.Sid), out Guid id) ? id : null;
 }
