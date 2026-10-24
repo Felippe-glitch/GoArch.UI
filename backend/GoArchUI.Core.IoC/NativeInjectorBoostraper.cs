@@ -1,3 +1,4 @@
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ using GoArchUI.Core.IoC.Config;
 using GoArchUI.Core.IoC.Config.Auth;
 using GoArchUI.Core.IoC.Config.Cache;
 using GoArchUI.Core.IoC.Config.Database;
+using GoArchUI.Core.Jobs.Auth;
 using GoArchUI.Core.Jobs.Emails;
 
 namespace GoArchUI.Core.IoC;
@@ -84,14 +86,48 @@ public static class NativeInjectorBoostraper
         // The default key ring lives in the container's file system: lost on every deploy and not
         // shared between instances, so an OAuth login started on one instance (or before a deploy)
         // could not be finished on another. The application name keeps every instance on one ring.
-        services.AddDataProtection()
+        IDataProtectionBuilder dataProtection = services.AddDataProtection()
             .SetApplicationName("GoArchUI")
             .PersistKeysToDbContext<GoArchUIDbContext>();
+        ProtectKeysAtRest(dataProtection, configuration, environment);
         services.AddScoped<IUserRepository, UserRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddEmail(configuration, environment);
 
         return services;
+    }
+
+    /// <summary>
+    /// Encrypts the key ring before it reaches the database. In plain text, reading that one table would
+    /// be enough to forge the "External" cookie, i.e. to sign in as anyone "through a provider" — read
+    /// access to the database must not turn into account takeover. The certificate (a base64 PFX) lives
+    /// in user-secrets or environment variables, never in the database it protects. Optional only in
+    /// Development.
+    /// </summary>
+    private static void ProtectKeysAtRest(IDataProtectionBuilder dataProtection, IConfiguration configuration, IHostEnvironment environment)
+    {
+        string? certificate = configuration["DataProtection:Certificate"];
+
+        if (string.IsNullOrWhiteSpace(certificate))
+        {
+            if (environment.IsDevelopment())
+                return;
+
+            throw new Exception(
+                "Data Protection certificate not configured ('DataProtection:Certificate', a base64 PFX, plus " +
+                "'DataProtection:CertificatePassword'). Generate one as described in GoArchUI.Core.IoC/README.md.");
+        }
+
+        X509Certificate2 key = X509CertificateLoader.LoadPkcs12(
+            Convert.FromBase64String(certificate),
+            configuration["DataProtection:CertificatePassword"],
+            // Kept in memory only: containers have no persistent certificate store to write it to.
+            X509KeyStorageFlags.EphemeralKeySet);
+
+        dataProtection
+            .ProtectKeysWithCertificate(key)
+            // Decryption otherwise looks the certificate up in the machine's store, where it isn't.
+            .UnprotectKeysWithAnyCertificate(key);
     }
 
     public static IServiceCollection AddEmail(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
@@ -126,6 +162,7 @@ public static class NativeInjectorBoostraper
     public static IServiceCollection AddJobs(this IServiceCollection services)
     {
         services.AddHostedService<EmailDispatcherJob>();
+        services.AddHostedService<AuthCleanupJob>();
 
         return services;
     }

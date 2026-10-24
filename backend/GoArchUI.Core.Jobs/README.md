@@ -13,7 +13,8 @@
 
 ```
 Jobs/
-└─ Emails/EmailDispatcherJob.cs   # delivers the email_outbox table
+├─ Emails/EmailDispatcherJob.cs   # delivers the email_outbox table
+└─ Auth/AuthCleanupJob.cs         # deletes expired sessions and device trusts
 ```
 
 ## Where jobs run
@@ -23,6 +24,13 @@ Inside the **API process**: `AddJobs` registers them as hosted services, so they
 
 The jobs are written to tolerate several copies running at once (several API instances), so they can
 later move to a dedicated worker process without changes: that host would only call `AddJobs`.
+
+## `AuthCleanupJob`
+
+Once at startup and then hourly, deletes the `user_sessions` and `trusted_devices` rows whose
+`expires_at` has passed. Their cookies expired at the same instant, so nothing can present them
+anymore; without this every login and refresh would add rows forever. Two instances deleting at
+once is harmless.
 
 ## `EmailDispatcherJob`
 

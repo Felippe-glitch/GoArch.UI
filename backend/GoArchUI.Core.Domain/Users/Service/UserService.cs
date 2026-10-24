@@ -3,6 +3,7 @@ using System.Text;
 using GoArchUI.Core.CrossCutting.Exceptions;
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.CrossCutting.Security;
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Enums;
 using GoArchUI.Core.Domain.Users.Command;
@@ -11,6 +12,7 @@ using GoArchUI.Core.Domain.Users.Enums;
 using GoArchUI.Core.Domain.Users.Interfaces.Service;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.UserSessions.Entity;
+using GoArchUI.Core.Domain.UserSessions.Enums;
 
 namespace GoArchUI.Core.Domain.Users.Service;
 
@@ -72,12 +74,15 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
         Guid id,
         UserStatusEnum status,
         Guid actorId,
+        DateTime utcNow,
         CancellationToken cancellationToken)
     {
         if (id == actorId)
             throw new BusinessRuleException("You cannot change your own status.");
 
-        User user = await Validate(id, cancellationToken);
+        // Sessions loaded so a suspension can end them.
+        User user = await userRepository.GetWithActiveSessionsAsync(id, utcNow, cancellationToken)
+                    ?? throw new EntityNotFoundException(nameof(User));
 
         switch (status)
         {
@@ -86,6 +91,11 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
             case UserStatusEnum.Inactive: user.Deactivate(); break;
             case UserStatusEnum.Deleted: user.Delete(); break;
         }
+
+        // Refresh already refuses an inactive account, but its sessions must end now, not linger
+        // until a reactivation brings them back to life.
+        if (!user.IsActive)
+            user.RevokeAllSessions(SessionRevocationReasonEnum.AccountInactive, utcNow);
     }
     public async Task<User> Edit(Guid id, EditUserCommand command, CancellationToken cancellationToken)
     {
@@ -95,11 +105,18 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 
         return User;
     }
-    public async Task ChangePassword(Guid id, ChangePasswordCommand command, CancellationToken cancellationToken)
+    public async Task ChangePassword(
+        Guid id,
+        ChangePasswordCommand command,
+        Guid? keepSessionFamilyId,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
     {
         EnsurePasswordPolicy(command.NewPassword);
 
-        User user = await Validate(id, cancellationToken);
+        // Sessions loaded so the others can be ended.
+        User user = await userRepository.GetWithActiveSessionsAsync(id, utcNow, cancellationToken)
+                    ?? throw new EntityNotFoundException(nameof(User));
 
         // Accounts created through external providers have no local password to compare against.
         if (user.PasswordHash is null || !passwordHasher.Verify(command.CurrentPassword, user.PasswordHash))
@@ -110,22 +127,31 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
         string passwordHash = passwordHasher.Hash(command.NewPassword);
 
         user.SetPasswordHash(passwordHash);
+
+        // A new password is how a user takes the account back: whoever else holds a session, or
+        // trusted a device with the old password, is out. Only the device making the change stays.
+        user.RevokeAllSessions(SessionRevocationReasonEnum.PasswordChanged, utcNow, exceptFamilyId: keepSessionFamilyId);
+        user.DistrustAllDevices(utcNow);
     }
 
     public async Task<bool> HasAny(CancellationToken cancellationToken) => await userRepository.HasAnyAsync(cancellationToken);
 
-    public async Task<User> Authenticate(
+    public async Task<AuthenticationResult> Authenticate(
         string login,
         string password,
+        string trustedDeviceTokenHash,
         int maxFailedAttempts,
         TimeSpan lockoutDuration,
         DateTime utcNow,
         CancellationToken cancellationToken)
     {
         // Usernames cannot contain '@', so its presence tells an e-mail apart.
-        User user = login.Contains('@')
-            ? await userRepository.GetByEmailAsync(User.NormalizeEmail(login), cancellationToken)
-            : await userRepository.GetByUsernameAsync(User.NormalizeUsername(login), cancellationToken);
+        bool isEmail = login.Contains('@');
+        User user = await userRepository.GetForLoginAsync(
+            isEmail ? User.NormalizeEmail(login) : User.NormalizeUsername(login),
+            isEmail,
+            trustedDeviceTokenHash,
+            cancellationToken);
 
         // No account, or one created through an external provider (no password). BCrypt runs anyway:
         // answering faster here would let response times reveal which logins exist.
@@ -136,9 +162,16 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
             throw InvalidCredentials();
         }
 
-        // A locked account refuses even the right password. Verifying anyway keeps the timing equal
-        // and doesn't count the attempt, so the lockout isn't extended.
-        if (user.IsLockedOut(utcNow))
+        // A device where the password was already proven has its own count and lockout; every other
+        // client shares the account's. Guessing from elsewhere then never locks the owner out of
+        // their usual devices.
+        TrustedDevice device = user.FindTrustedDevice(trustedDeviceTokenHash);
+        if (!user.Trusts(device, utcNow))
+            device = null;
+
+        // A locked account (or device) refuses even the right password. Verifying anyway keeps the
+        // timing equal and doesn't count the attempt, so the lockout isn't extended.
+        if (device?.IsLockedOut(utcNow) ?? user.IsLockedOut(utcNow))
         {
             passwordHasher.Verify(password, user.PasswordHash);
             throw InvalidCredentials();
@@ -148,7 +181,11 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
         {
             // Straight to the database, atomically: the count loaded above may already be stale if
             // other guesses for this account are running in parallel.
-            await userRepository.RegisterFailedLoginAsync(user.Id, maxFailedAttempts, lockoutDuration, utcNow, cancellationToken);
+            if (device is null)
+                await userRepository.RegisterFailedLoginAsync(user.Id, maxFailedAttempts, lockoutDuration, utcNow, cancellationToken);
+            else
+                await userRepository.RegisterFailedDeviceLoginAsync(device.Id, maxFailedAttempts, lockoutDuration, utcNow, cancellationToken);
+
             throw InvalidCredentials();
         }
 
@@ -158,13 +195,21 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
         if (!user.IsActive || !user.EmailVerified)
             throw InvalidCredentials();
 
-        user.RegisterLogin();
-        return user;
+        if (device is null)
+            user.RegisterLogin();
+        else
+            user.RegisterLogin(device, utcNow);
+
+        return new AuthenticationResult(user, device);
     }
 
-    public async Task<User> ConsumeSession(string refreshTokenHash, DateTime utcNow, CancellationToken cancellationToken)
+    public async Task<ConsumedSession> ConsumeSession(
+        string refreshTokenHash,
+        DateTime utcNow,
+        TimeSpan rotationGracePeriod,
+        CancellationToken cancellationToken)
     {
-        User user = await userRepository.GetBySessionTokenHashAsync(refreshTokenHash, cancellationToken)
+        User user = await userRepository.GetBySessionTokenHashAsync(refreshTokenHash, utcNow, cancellationToken)
                     ?? throw InvalidSession();
 
         // Always found: the repository loads this session even when it is already revoked.
@@ -172,36 +217,51 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
 
         if (session.IsRevoked)
         {
-            user.RevokeAllSessions();
-            throw new RefreshTokenReuseException(user.Id);
-        }
+            // Only a rotated token proves a copy exists: its owner already moved on to the replacement,
+            // so whoever brings it back holds a copy. Any other end (logout, logout everywhere, expiry,
+            // a password change) is just a stale cookie and gets an ordinary 401. So does a rotated
+            // token right after its rotation: a retry whose response got lost on the way, or a second
+            // tab that read the cookie just before it changed.
+            if (session.WasRotated && utcNow - session.RevokedAt!.Value >= rotationGracePeriod)
+            {
+                user.RevokeAllSessions(SessionRevocationReasonEnum.TokenReuse, utcNow);
+                throw new RefreshTokenReuseException(user.Id);
+            }
 
-        if (!session.IsActive(utcNow) || !user.IsActive)
-        {
-            session.Revoke();
             throw InvalidSession();
         }
 
-        session.Revoke();
-        return user;
+        if (!session.IsActive(utcNow))
+        {
+            session.Revoke(SessionRevocationReasonEnum.Expired, utcNow);
+            throw InvalidSession();
+        }
+
+        if (!user.IsActive)
+        {
+            user.RevokeAllSessions(SessionRevocationReasonEnum.AccountInactive, utcNow);
+            throw InvalidSession();
+        }
+
+        return new ConsumedSession(user, session);
     }
 
-    public async Task EndSession(string refreshTokenHash, CancellationToken cancellationToken)
+    public async Task EndSession(string refreshTokenHash, DateTime utcNow, CancellationToken cancellationToken)
     {
-        User user = await userRepository.GetBySessionTokenHashAsync(refreshTokenHash, cancellationToken);
+        User user = await userRepository.GetBySessionTokenHashAsync(refreshTokenHash, utcNow, cancellationToken);
 
-        user?.FindSession(refreshTokenHash).Revoke();
+        user?.FindSession(refreshTokenHash).Revoke(SessionRevocationReasonEnum.Logout, utcNow);
     }
 
-    public async Task EndAllSessions(Guid userId, CancellationToken cancellationToken)
+    public async Task EndAllSessions(Guid userId, DateTime utcNow, CancellationToken cancellationToken)
     {
         // Not GetAsync: RevokeAllSessions only reaches the sessions that were loaded.
-        User user = await userRepository.GetWithActiveSessionsAsync(userId, cancellationToken);
+        User user = await userRepository.GetWithActiveSessionsAsync(userId, utcNow, cancellationToken);
 
-        user?.RevokeAllSessions();
+        user?.RevokeAllSessions(SessionRevocationReasonEnum.LogoutEverywhere, utcNow);
     }
 
-    public async Task<User> ExternalSignIn(ExternalLoginCommand command, CancellationToken cancellationToken)
+    public async Task<ExternalSignInResult> ExternalSignIn(ExternalLoginCommand command, CancellationToken cancellationToken)
     {
         // Returning user: the provider id is the only stable key, e-mail and login may have changed there.
         User user = await userRepository.GetByIdentityAsync(command.Provider, command.ProviderUserId, cancellationToken);
@@ -213,7 +273,7 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
             identity.UpdateProviderProfile(command.Email, command.Username, command.AvatarUrl);
             identity.RegisterLogin();
             user.RegisterLogin();
-            return user;
+            return new ExternalSignInResult(user, LinkedToExistingAccount: false);
         }
 
         // From here on the e-mail decides which account this is, so it must be one the provider confirmed.
@@ -227,13 +287,19 @@ public class UserService(IUserRepository userRepository, IPasswordHasher passwor
         if (user is not null && !user.EmailVerified)
             throw new ExternalAccountConflictException();
 
+        // An administrator's access must not ride on a third-party account (compromise that one and
+        // the whole admin area goes with it). They sign in with their password.
+        if (user is not null && user.Role == UserRoleEnum.Admin)
+            throw new ExternalAccountConflictException("An administrator account cannot be linked to an external provider.");
+
+        bool linkedToExistingAccount = user is not null;
         user ??= await CreateExternalUser(command, cancellationToken);
         EnsureCanSignIn(user);
 
         user.LinkIdentity(command.Provider, command.ProviderUserId, command.Email, command.Username, command.AvatarUrl)
             .RegisterLogin();
         user.RegisterLogin();
-        return user;
+        return new ExternalSignInResult(user, linkedToExistingAccount);
     }
 
     /// <summary>

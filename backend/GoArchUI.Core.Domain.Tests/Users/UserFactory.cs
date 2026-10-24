@@ -1,3 +1,4 @@
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
 
@@ -27,5 +28,14 @@ internal static class UserFactory
         typeof(User).GetProperty(nameof(User.FailedLoginCount))!.SetValue(user, failedLoginCount);
         typeof(User).GetProperty(nameof(User.LockoutEnd))!.SetValue(user, lockoutEnd);
         return user;
+    }
+
+    /// <summary>Same as the user's, for a trusted device's own count (<c>RegisterFailedDeviceLoginAsync</c>).</summary>
+    public static TrustedDevice WithLoginFailures(this TrustedDevice device, int failedLoginCount, DateTime? lockoutEnd)
+    {
+        typeof(TrustedDevice).GetProperty(nameof(TrustedDevice.FailedLoginCount))!.SetValue(device, failedLoginCount);
+        typeof(TrustedDevice).GetProperty(nameof(TrustedDevice.LastFailedLoginAt))!.SetValue(device, failedLoginCount > 0 ? DateTime.UtcNow : null);
+        typeof(TrustedDevice).GetProperty(nameof(TrustedDevice.LockoutEnd))!.SetValue(device, lockoutEnd);
+        return device;
     }
 }

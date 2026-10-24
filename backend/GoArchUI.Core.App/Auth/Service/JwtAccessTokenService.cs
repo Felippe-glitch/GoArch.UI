@@ -12,7 +12,8 @@ namespace GoArchUI.Core.App.Auth.Service;
 
 /// <summary>
 /// Signs access tokens with HS256 and the <c>Jwt:Key</c>. Claims mirror what JwtConfig validates:
-/// <c>name</c> and <c>role</c> are its NameClaimType/RoleClaimType, <c>sub</c> is read by GetUserId.
+/// <c>name</c> and <c>role</c> are its NameClaimType/RoleClaimType, <c>sub</c> is read by GetUserId
+/// and <c>sid</c> (the session family) by GetSessionFamilyId.
 /// Stateless (settings, clock and handler only), so it is registered as a singleton.
 /// </summary>
 public class JwtAccessTokenService(JwtSettings settings, TimeProvider timeProvider) : IAccessTokenService
@@ -22,7 +23,7 @@ public class JwtAccessTokenService(JwtSettings settings, TimeProvider timeProvid
         new SymmetricSecurityKey(Encoding.UTF8.GetBytes(settings.Key)),
         SecurityAlgorithms.HmacSha256);
 
-    public AccessToken Create(User user)
+    public AccessToken Create(User user, Guid sessionFamilyId)
     {
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         DateTime expiresAt = now.AddMinutes(settings.ExpirationMinutes);
@@ -39,6 +40,7 @@ public class JwtAccessTokenService(JwtSettings settings, TimeProvider timeProvid
             {
                 [JwtRegisteredClaimNames.Sub] = user.Id.ToString(),
                 [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString(),
+                [JwtRegisteredClaimNames.Sid] = sessionFamilyId.ToString(),
                 ["name"] = user.Username,
                 ["role"] = user.Role.ToString(),
             },

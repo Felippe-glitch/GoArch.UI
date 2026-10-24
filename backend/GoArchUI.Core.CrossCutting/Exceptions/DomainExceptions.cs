@@ -21,12 +21,14 @@ namespace GoArchUI.Core.CrossCutting.Exceptions
         : Exception("The data was changed by another request. Try again.", inner){}
 
     /// <summary>
-    /// An external sign-in brought an e-mail that a local account holds but never confirmed. Linking
-    /// would hand that account to whoever registered it (pre-account takeover), so the sign-in is
-    /// refused. A distinct type so the caller can tell it apart from every other rule violation.
+    /// An external sign-in brought the e-mail of a local account it must not be linked to on its own:
+    /// one that never confirmed the address (linking would hand it to whoever registered it, a
+    /// pre-account takeover) or an administrator's (whose access must not ride on a third-party
+    /// account). The sign-in is refused; the owner signs in with the password instead. A distinct
+    /// type so the caller can tell it apart from every other rule violation.
     /// </summary>
-    public class ExternalAccountConflictException()
-        : BusinessRuleException("An account with this e-mail already exists and its e-mail is not confirmed."){}
+    public class ExternalAccountConflictException(string reason = "An account with this e-mail already exists and its e-mail is not confirmed.")
+        : BusinessRuleException(reason){}
 
     /// <summary>
     /// An already-revoked refresh token came back: a copy of it is in someone else's hands, so every

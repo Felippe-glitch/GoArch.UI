@@ -98,9 +98,14 @@ public class UserAppService(
         return mapper.Map<UserResponse>(user);
     }
 
-    public async Task ChangePasswordAsync(Guid id, ChangePasswordRequest request, CancellationToken cancellationToken)
+    public async Task ChangePasswordAsync(Guid id, ChangePasswordRequest request, Guid? keepSessionFamilyId, CancellationToken cancellationToken)
     {
-        await userService.ChangePassword(id, mapper.Map<ChangePasswordCommand>(request), cancellationToken);
+        await userService.ChangePassword(
+            id,
+            mapper.Map<ChangePasswordCommand>(request),
+            keepSessionFamilyId,
+            timeProvider.GetUtcNow().UtcDateTime,
+            cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
     }
 
@@ -110,6 +115,7 @@ public class UserAppService(
             id,
             request.Status ?? throw new ArgumentException("Status is required."),
             actorId,
+            timeProvider.GetUtcNow().UtcDateTime,
             cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
     }

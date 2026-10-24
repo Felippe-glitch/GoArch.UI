@@ -1,5 +1,6 @@
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.UserSessions.Entity;
@@ -21,6 +22,7 @@ public class EntityMaterializationTests
     [InlineData(typeof(UserSession))]
     [InlineData(typeof(EmailVerificationToken))]
     [InlineData(typeof(PasswordResetToken))]
+    [InlineData(typeof(TrustedDevice))]
     public void Entity_KeepsParameterlessConstructorForEfCore(Type entityType)
     {
         object? entity = Activator.CreateInstance(entityType, nonPublic: true);
