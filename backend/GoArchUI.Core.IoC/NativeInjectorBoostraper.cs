@@ -9,6 +9,19 @@ using GoArchUI.Core.App.Auth.Settings;
 using GoArchUI.Core.App.Common;
 using GoArchUI.Core.App.Common.Email;
 using GoArchUI.Core.App.Common.Settings;
+using GoArchUI.Core.App.ComponentFiles.Service;
+using GoArchUI.Core.App.ComponentFiles.Service.Interface;
+using GoArchUI.Core.App.ComponentPreviews.Service;
+using GoArchUI.Core.App.ComponentPreviews.Service.Interface;
+using GoArchUI.Core.App.ComponentPreviews.Settings;
+using GoArchUI.Core.App.Components.Service;
+using GoArchUI.Core.App.Components.Service.Interface;
+using GoArchUI.Core.App.ComponentVariants.Service;
+using GoArchUI.Core.App.ComponentVariants.Service.Interface;
+using GoArchUI.Core.App.Tags.Service;
+using GoArchUI.Core.App.Tags.Service.Interface;
+using GoArchUI.Core.App.Technologies.Service;
+using GoArchUI.Core.App.Technologies.Service.Interface;
 using GoArchUI.Core.App.Users.Service;
 using GoArchUI.Core.App.Users.Service.Interface;
 using GoArchUI.Core.App.UserSettings.Service;
@@ -96,7 +109,14 @@ public static class NativeInjectorBoostraper
         services.AddScoped<IUserAppService, UserAppService>();
         services.AddScoped<IUserSettingAppService, UserSettingAppService>();
         services.AddScoped<IAuthAppService, AuthAppService>();
+        services.AddScoped<IComponentAppService, ComponentAppService>();
+        services.AddScoped<IComponentVariantAppService, ComponentVariantAppService>();
+        services.AddScoped<IComponentFileAppService, ComponentFileAppService>();
+        services.AddScoped<IComponentPreviewAppService, ComponentPreviewAppService>();
+        services.AddScoped<ITechnologyAppService, TechnologyAppService>();
+        services.AddScoped<ITagAppService, TagAppService>();
         services.Configure<LockoutSettings>(configuration.GetSection("RateLimit:Auth"));
+        services.Configure<EmbedSettings>(configuration.GetSection("Catalog:Embed"));
 
         // Fails at startup rather than when the first e-mail with a broken link goes out.
         services.AddOptions<FrontendSettings>()
