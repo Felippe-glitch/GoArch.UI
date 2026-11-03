@@ -3,7 +3,6 @@ using GoArchUI.Core.Domain.Components.Enums;
 
 namespace GoArchUI.Core.Domain.Tests.Components.Entity;
 
-/// <summary>Format of the component's own values. The rules live in ComponentServiceTests.</summary>
 public class ComponentTests
 {
     private static readonly DateTime Now = ComponentFactory.Now;

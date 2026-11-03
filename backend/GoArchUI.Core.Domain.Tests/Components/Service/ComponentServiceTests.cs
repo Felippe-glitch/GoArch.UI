@@ -35,8 +35,6 @@ public class ComponentServiceTests
         License = "mit",
     };
 
-    // ---- Validate / BeginEdit --------------------------------------------
-
     [Fact]
     public async Task Validate_Unknown_ThrowsNotFound()
     {
@@ -77,8 +75,6 @@ public class ComponentServiceTests
         await Assert.ThrowsAsync<EntityNotFoundException>(() => Service.BeginEdit(Guid.CreateVersion7(), Ct));
     }
 
-    // ---- Published components go back to draft on any kind of edit -------
-
     public static TheoryData<string> EditKinds =>
     [
         "edit", "tags", "variant-add", "variant-edit", "variant-remove",
@@ -116,8 +112,6 @@ public class ComponentServiceTests
         Assert.Equal(resubmitted, component.SubmittedAt);
         Assert.Equal(reapproved, component.UpdatedAt);
     }
-
-    // ---- Create ----------------------------------------------------------
 
     [Fact]
     public async Task Create_InsertsDraft()
@@ -172,8 +166,6 @@ public class ComponentServiceTests
         await _catalog.ComponentRepository.DidNotReceive().InsertAsync(Arg.Any<Component>(), Arg.Any<CancellationToken>());
     }
 
-    // ---- Edit ------------------------------------------------------------
-
     [Fact]
     public async Task Edit_ChangesDataAndTouches()
     {
@@ -209,8 +201,6 @@ public class ComponentServiceTests
             Service.Edit(component.Id, new EditComponentCommand { Title = "Outro título", License = "MIT" }, Now, Ct));
         Assert.Equal("Botão Glow", component.Title);
     }
-
-    // ---- SetTags ---------------------------------------------------------
 
     [Fact]
     public async Task SetTags_LinksTheTagsById()
@@ -301,8 +291,6 @@ public class ComponentServiceTests
             Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [] }, Now, Ct));
     }
 
-    // ---- SubmitForReview -------------------------------------------------
-
     [Fact]
     public async Task SubmitForReview_WithoutVariant_ThrowsBusinessRule()
     {
@@ -381,8 +369,6 @@ public class ComponentServiceTests
         Assert.Equal(Now, component.PublishedAt);
     }
 
-    // ---- Approve ---------------------------------------------------------
-
     [Fact]
     public async Task Approve_FromPendingReview_Publishes()
     {
@@ -433,8 +419,6 @@ public class ComponentServiceTests
         Assert.Equal(ComponentStatusEnum.Published, component.Status);
     }
 
-    // ---- Reject ----------------------------------------------------------
-
     [Fact]
     public async Task Reject_StoresNoteAndMakesItEditable()
     {
@@ -480,8 +464,6 @@ public class ComponentServiceTests
             Service.Reject(component.Id, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
         Assert.Equal(ComponentStatusEnum.Published, component.Status);
     }
-
-    // ---- Delete ----------------------------------------------------------
 
     [Fact]
     public async Task Delete_RemovesTheAggregateAndRecordsComponentDeleted()
@@ -532,9 +514,6 @@ public class ComponentServiceTests
         Assert.Empty(_catalog.Events);
     }
 
-    // ---- helpers ---------------------------------------------------------
-
-    /// <summary>A published component whose variant has its entry file and one image preview.</summary>
     private async Task<(Component, ComponentVariant, ComponentPreview)> GivenPublishedWithPreview()
     {
         Component component = await _catalog.GivenSubmittable();

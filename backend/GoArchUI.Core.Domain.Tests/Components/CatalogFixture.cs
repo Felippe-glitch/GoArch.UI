@@ -53,7 +53,6 @@ internal sealed class CatalogFixture
     public List<Technology> StoredTechnologies { get; } = [];
     public List<Tag> StoredTags { get; } = [];
     public List<StorageObject> StoredObjects { get; } = [];
-    /// <summary>Domain events enqueued on <see cref="DomainEventOutbox"/>, in order.</summary>
     public List<IDomainEvent> Events { get; } = [];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -140,7 +139,6 @@ internal sealed class CatalogFixture
     public Component GivenDraft(string slug = "botao-glow", Guid? authorId = null)
         => Store(StoredComponents, ComponentFactory.Create(slug: slug, authorId: authorId)).Result;
 
-    /// <summary>A variant in <paramref name="technology"/> (Angular by default) of <paramref name="component"/>.</summary>
     public async Task<ComponentVariant> GivenVariant(Component component, Technology? technology = null, string entryPath = EntryPath)
     {
         technology ??= StoredTechnologies.FirstOrDefault(t => t.Slug == "angular") ?? GivenTechnology();
@@ -152,7 +150,6 @@ internal sealed class CatalogFixture
         }, Now, Ct);
     }
 
-    /// <summary>A draft with one variant whose entry file was uploaded: ready to submit.</summary>
     public async Task<Component> GivenSubmittable()
     {
         Component component = GivenDraft();

@@ -99,7 +99,6 @@ public class ComponentPreviewService(
         return preview;
     }
 
-    /// <summary>After the last one.</summary>
     private static int NextSortOrder(ComponentVariant variant)
         => variant.Previews.Count == 0 ? 0 : variant.Previews.Max(p => p.SortOrder) + 1;
 }

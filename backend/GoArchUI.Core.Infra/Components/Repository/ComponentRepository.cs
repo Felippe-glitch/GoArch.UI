@@ -177,14 +177,12 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
         };
     }
 
-    /// <summary>Published, by an author who is neither deleted nor suspended.</summary>
     private IQueryable<Component> PubliclyVisible(IQueryable<Component> components)
         => components.Where(c => c.Status == ComponentStatusEnum.Published
                                  && _context.Users.Any(u => u.Id == c.AuthorId
                                                             && u.Status != UserStatusEnum.Deleted
                                                             && u.Status != UserStatusEnum.Suspended));
 
-    /// <summary>One page of <paramref name="query"/>, with technologies, tags and cover attached.</summary>
     private async Task<PaginatedResult<ComponentSummary>> PageAsync(
         IQueryable<Component> query,
         Func<IQueryable<ListRow>, IOrderedQueryable<ListRow>> order,
@@ -305,7 +303,6 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
     private static string EscapeLike(string value)
         => value.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
 
-    /// <summary>A page row before technologies, tags and cover are attached.</summary>
     private sealed class ListRow
     {
         public Guid Id { get; init; }

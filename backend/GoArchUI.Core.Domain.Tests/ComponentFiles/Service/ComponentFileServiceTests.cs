@@ -146,7 +146,6 @@ public class ComponentFileServiceTests
     {
         (Component component, ComponentVariant variant) = await GivenDraftVariant();
         string maxFile = ComponentFactory.Content(ComponentFileService.MaxFileBytes);
-        // Five files of 200 KB fit in 1 MB; a sixth does not.
         for (int i = 0; i < 5; i++)
             await Upsert(component, variant, $"src/f{i}.ts", maxFile);
 

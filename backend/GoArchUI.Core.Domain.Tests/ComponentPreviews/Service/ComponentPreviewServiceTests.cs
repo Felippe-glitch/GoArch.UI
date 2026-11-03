@@ -36,8 +36,6 @@ public class ComponentPreviewServiceTests
     private Task<ComponentPreview> AddEmbed(Component component, ComponentVariant variant, string url = "https://dartpad.dev/x")
         => Service.AddEmbed(component.Id, variant.Id, new AddEmbedPreviewCommand { Url = url }, EmbedHosts, Now, Ct);
 
-    // ---- AddMedia --------------------------------------------------------
-
     [Theory]
     [InlineData(PreviewKindEnum.Image, "image/png")]
     [InlineData(PreviewKindEnum.Video, "video/mp4")]
@@ -114,8 +112,6 @@ public class ComponentPreviewServiceTests
         await Assert.ThrowsAsync<BusinessRuleException>(() => AddImage(component, component.Variants.Single()));
     }
 
-    // ---- AddEmbed --------------------------------------------------------
-
     [Fact]
     public async Task AddEmbed_FromAllowedHost_Adds()
     {
@@ -167,8 +163,6 @@ public class ComponentPreviewServiceTests
             new AddEmbedPreviewCommand { Url = url }, EmbedHosts, Now, Ct));
     }
 
-    // ---- limits and order ------------------------------------------------
-
     [Fact]
     public async Task Add_OverMaximum_ThrowsBusinessRule()
     {
@@ -195,8 +189,6 @@ public class ComponentPreviewServiceTests
         Assert.Equal(2, third.SortOrder);
     }
 
-    // ---- Remove ----------------------------------------------------------
-
     [Fact]
     public async Task Remove_RemovesItAndTouches()
     {
@@ -216,8 +208,6 @@ public class ComponentPreviewServiceTests
 
         await Assert.ThrowsAsync<EntityNotFoundException>(() => Service.Remove(component.Id, variant.Id, Guid.CreateVersion7(), Now, Ct));
     }
-
-    // ---- Reorder ---------------------------------------------------------
 
     [Fact]
     public async Task Reorder_AppliesTheNewOrder()

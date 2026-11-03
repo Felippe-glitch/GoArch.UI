@@ -5,7 +5,6 @@ namespace GoArchUI.Core.Domain.Components.Interfaces.Service;
 
 public interface IComponentService
 {
-    /// <summary>The whole aggregate (variants, files, previews, tags).</summary>
     Task<Component> Validate(Guid id, CancellationToken cancellationToken);
 
     /// <summary>
@@ -29,7 +28,6 @@ public interface IComponentService
     /// <summary>Publishes a component waiting for review. Its author cannot approve it.</summary>
     Task<Component> Approve(Guid id, Guid actorId, DateTime utcNow, CancellationToken cancellationToken);
 
-    /// <summary>Sends a component waiting for review back to its author, with the reason.</summary>
     Task<Component> Reject(Guid id, RejectComponentCommand command, DateTime utcNow, CancellationToken cancellationToken);
 
     /// <summary>

@@ -21,7 +21,6 @@ public class Component
     /// <summary>SPDX identifier, one of <see cref="Licenses.Allowed"/>.</summary>
     public virtual string License { get; protected set; }
     public virtual ComponentStatusEnum Status { get; protected set; }
-    /// <summary>Why the last review rejected it.</summary>
     public virtual string ReviewNote { get; protected set; }
     public virtual DateTime CreatedAt { get; protected set; }
     public virtual DateTime UpdatedAt { get; protected set; }

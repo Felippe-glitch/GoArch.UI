@@ -48,8 +48,6 @@ public class TagServiceTests
         return tag;
     }
 
-    // ---- Create ----------------------------------------------------------
-
     [Fact]
     public async Task Create_InsertsTheTag()
     {
@@ -95,8 +93,6 @@ public class TagServiceTests
     {
         await Assert.ThrowsAsync<ArgumentException>(() => _service.Create(new CreateTagCommand { Name = "!!!" }, Now, Ct));
     }
-
-    // ---- Rename ----------------------------------------------------------
 
     [Fact]
     public async Task Rename_ChangesTheNameAndRegeneratesTheSlug()
@@ -155,8 +151,6 @@ public class TagServiceTests
         await Assert.ThrowsAsync<ArgumentException>(() => _service.Rename(tag.Id, new RenameTagCommand { Name = "!!!" }, Ct));
         Assert.Equal("Glow", tag.Name);
     }
-
-    // ---- Validate / ValidateByIds ----------------------------------------
 
     [Fact]
     public async Task Validate_Unknown_ThrowsNotFound()

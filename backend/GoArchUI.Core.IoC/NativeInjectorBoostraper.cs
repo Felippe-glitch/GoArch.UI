@@ -70,9 +70,6 @@ using GoArchUI.Core.Jobs.Emails;
 
 namespace GoArchUI.Core.IoC;
 
- /// <summary>
- /// Composition root responsible for registering the application's services, per context, into the API.
- /// </summary>
 public static class NativeInjectorBoostraper
 {
     public static IServiceCollection AddCommonServices(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
