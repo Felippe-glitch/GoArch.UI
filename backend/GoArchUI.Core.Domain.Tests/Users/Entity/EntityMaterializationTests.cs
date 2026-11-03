@@ -1,5 +1,13 @@
+using GoArchUI.Core.Domain.ComponentFiles.Entity;
+using GoArchUI.Core.Domain.ComponentPreviews.Entity;
+using GoArchUI.Core.Domain.Components.Entity;
+using GoArchUI.Core.Domain.ComponentTags.Entity;
+using GoArchUI.Core.Domain.ComponentVariants.Entity;
 using GoArchUI.Core.Domain.EmailVerificationTokens.Entity;
 using GoArchUI.Core.Domain.PasswordResetTokens.Entity;
+using GoArchUI.Core.Domain.StorageObjects.Entity;
+using GoArchUI.Core.Domain.Tags.Entity;
+using GoArchUI.Core.Domain.Technologies.Entity;
 using GoArchUI.Core.Domain.TrustedDevices.Entity;
 using GoArchUI.Core.Domain.UserIdentities.Entity;
 using GoArchUI.Core.Domain.Users.Entity;
@@ -23,6 +31,14 @@ public class EntityMaterializationTests
     [InlineData(typeof(EmailVerificationToken))]
     [InlineData(typeof(PasswordResetToken))]
     [InlineData(typeof(TrustedDevice))]
+    [InlineData(typeof(Component))]
+    [InlineData(typeof(ComponentVariant))]
+    [InlineData(typeof(ComponentFile))]
+    [InlineData(typeof(ComponentPreview))]
+    [InlineData(typeof(ComponentTag))]
+    [InlineData(typeof(Technology))]
+    [InlineData(typeof(Tag))]
+    [InlineData(typeof(StorageObject))]
     public void Entity_KeepsParameterlessConstructorForEfCore(Type entityType)
     {
         object? entity = Activator.CreateInstance(entityType, nonPublic: true);

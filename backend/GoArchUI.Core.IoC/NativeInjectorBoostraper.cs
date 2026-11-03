@@ -9,11 +9,43 @@ using GoArchUI.Core.App.Auth.Settings;
 using GoArchUI.Core.App.Common;
 using GoArchUI.Core.App.Common.Email;
 using GoArchUI.Core.App.Common.Settings;
+using GoArchUI.Core.App.ComponentFiles.Service;
+using GoArchUI.Core.App.ComponentFiles.Service.Interface;
+using GoArchUI.Core.App.ComponentPreviews.Service;
+using GoArchUI.Core.App.ComponentPreviews.Service.Interface;
+using GoArchUI.Core.App.ComponentPreviews.Settings;
+using GoArchUI.Core.App.Components.Service;
+using GoArchUI.Core.App.Components.Service.Interface;
+using GoArchUI.Core.App.ComponentVariants.Service;
+using GoArchUI.Core.App.ComponentVariants.Service.Interface;
+using GoArchUI.Core.App.Tags.Service;
+using GoArchUI.Core.App.Tags.Service.Interface;
+using GoArchUI.Core.App.Technologies.Service;
+using GoArchUI.Core.App.Technologies.Service.Interface;
 using GoArchUI.Core.App.Users.Service;
 using GoArchUI.Core.App.Users.Service.Interface;
 using GoArchUI.Core.App.UserSettings.Service;
 using GoArchUI.Core.App.UserSettings.Service.Interface;
 using GoArchUI.Core.CrossCutting.Security;
+using GoArchUI.Core.Domain.Common.Events;
+using GoArchUI.Core.Domain.ComponentFiles.Interfaces.Service;
+using GoArchUI.Core.Domain.ComponentFiles.Service;
+using GoArchUI.Core.Domain.ComponentPreviews.Interfaces.Service;
+using GoArchUI.Core.Domain.ComponentPreviews.Service;
+using GoArchUI.Core.Domain.Components.Interfaces.Service;
+using GoArchUI.Core.Domain.Components.Repository;
+using GoArchUI.Core.Domain.Components.Service;
+using GoArchUI.Core.Domain.ComponentVariants.Interfaces.Service;
+using GoArchUI.Core.Domain.ComponentVariants.Service;
+using GoArchUI.Core.Domain.StorageObjects.Interfaces.Service;
+using GoArchUI.Core.Domain.StorageObjects.Repository;
+using GoArchUI.Core.Domain.StorageObjects.Service;
+using GoArchUI.Core.Domain.Tags.Interfaces.Service;
+using GoArchUI.Core.Domain.Tags.Repository;
+using GoArchUI.Core.Domain.Tags.Service;
+using GoArchUI.Core.Domain.Technologies.Interfaces.Service;
+using GoArchUI.Core.Domain.Technologies.Repository;
+using GoArchUI.Core.Domain.Technologies.Service;
 using GoArchUI.Core.Domain.Users.Interfaces.Service;
 using GoArchUI.Core.Domain.Users.Repository;
 using GoArchUI.Core.Domain.Users.Service;
@@ -21,8 +53,13 @@ using GoArchUI.Core.Domain.UserSettings.Interfaces.Service;
 using GoArchUI.Core.Domain.UserSettings.Service;
 using GoArchUI.Core.Infra;
 using GoArchUI.Core.Infra.Common;
+using GoArchUI.Core.Infra.Components.Repository;
+using GoArchUI.Core.Infra.DomainEvents;
 using GoArchUI.Core.Infra.Emails;
 using GoArchUI.Core.Infra.Settings;
+using GoArchUI.Core.Infra.StorageObjects.Repository;
+using GoArchUI.Core.Infra.Tags.Repository;
+using GoArchUI.Core.Infra.Technologies.Repository;
 using GoArchUI.Core.Infra.Users.Repository;
 using GoArchUI.Core.IoC.Config;
 using GoArchUI.Core.IoC.Config.Auth;
@@ -33,9 +70,6 @@ using GoArchUI.Core.Jobs.Emails;
 
 namespace GoArchUI.Core.IoC;
 
- /// <summary>
- /// Composition root responsible for registering the application's services, per context, into the API.
- /// </summary>
 public static class NativeInjectorBoostraper
 {
     public static IServiceCollection AddCommonServices(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
@@ -55,6 +89,13 @@ public static class NativeInjectorBoostraper
     {
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<IUserSettingService, UserSettingService>();
+        services.AddScoped<IComponentService, ComponentService>();
+        services.AddScoped<IComponentVariantService, ComponentVariantService>();
+        services.AddScoped<IComponentFileService, ComponentFileService>();
+        services.AddScoped<IComponentPreviewService, ComponentPreviewService>();
+        services.AddScoped<ITechnologyService, TechnologyService>();
+        services.AddScoped<ITagService, TagService>();
+        services.AddScoped<IStorageObjectService, StorageObjectService>();
 
         return services;
     }
@@ -67,7 +108,14 @@ public static class NativeInjectorBoostraper
         services.AddScoped<IUserAppService, UserAppService>();
         services.AddScoped<IUserSettingAppService, UserSettingAppService>();
         services.AddScoped<IAuthAppService, AuthAppService>();
+        services.AddScoped<IComponentAppService, ComponentAppService>();
+        services.AddScoped<IComponentVariantAppService, ComponentVariantAppService>();
+        services.AddScoped<IComponentFileAppService, ComponentFileAppService>();
+        services.AddScoped<IComponentPreviewAppService, ComponentPreviewAppService>();
+        services.AddScoped<ITechnologyAppService, TechnologyAppService>();
+        services.AddScoped<ITagAppService, TagAppService>();
         services.Configure<LockoutSettings>(configuration.GetSection("RateLimit:Auth"));
+        services.Configure<EmbedSettings>(configuration.GetSection("Catalog:Embed"));
 
         // Fails at startup rather than when the first e-mail with a broken link goes out.
         services.AddOptions<FrontendSettings>()
@@ -91,6 +139,12 @@ public static class NativeInjectorBoostraper
             .PersistKeysToDbContext<GoArchUIDbContext>();
         ProtectKeysAtRest(dataProtection, configuration, environment);
         services.AddScoped<IUserRepository, UserRepository>();
+        services.AddScoped<IComponentRepository, ComponentRepository>();
+        services.AddScoped<ITechnologyRepository, TechnologyRepository>();
+        services.AddScoped<ITagRepository, TagRepository>();
+        services.AddScoped<IStorageObjectRepository, StorageObjectRepository>();
+        // Same transaction as the use case: the outbox only adds rows to the request's DbContext.
+        services.AddScoped<IDomainEventOutbox, DomainEventOutbox>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddEmail(configuration, environment);
 

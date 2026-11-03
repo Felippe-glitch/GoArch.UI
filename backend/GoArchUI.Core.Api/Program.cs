@@ -6,6 +6,7 @@ using GoArchUI.Core.Api.Middleware;
 using GoArchUI.Core.IoC.Config;
 using GoArchUI.Core.IoC.Config.Auth;
 using GoArchUI.Core.IoC.Config.Database;
+using GoArchUI.Core.IoC.Config.Technologies;
 using GoArchUI.Core.IoC.Scalar.Config;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -73,6 +74,7 @@ app.MapHealthChecks("/health").AllowAnonymous();
 
 await app.Services.MigrateDatabaseAsync();
 await app.Services.SeedAdminAsync(configuration);
+await app.Services.SeedTechnologiesAsync();
 
 try
 {

@@ -166,7 +166,7 @@ public class User
                && DisplayNameRegex.IsMatch(trimmed);
     }
 
-    public virtual void SetUsername(string username)
+    private void SetUsername(string username)
     {
         string normalized = NormalizeUsername(username);
         if (string.IsNullOrWhiteSpace(normalized))
