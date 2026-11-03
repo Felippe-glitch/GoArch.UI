@@ -55,22 +55,19 @@ public class UserTests
     [InlineData("alice", "alice")]
     [InlineData("  Alice_01  ", "alice_01")]
     [InlineData("john-doe", "john-doe")]
-    public void SetUsername_StoresNormalizedUsername(string username, string expected)
+    public void Constructor_StoresNormalizedUsername(string username, string expected)
     {
-        User user = UserFactory.Create();
-
-        user.SetUsername(username);
+        User user = UserFactory.Create(username: username);
 
         Assert.Equal(expected, user.Username);
     }
 
     [Fact]
-    public void SetUsername_AcceptsMaximumLength()
+    public void Constructor_AcceptsUsernameOfMaximumLength()
     {
-        User user = UserFactory.Create();
         string username = new('a', User.UsernameMaxLength);
 
-        user.SetUsername(username);
+        User user = UserFactory.Create(username: username);
 
         Assert.Equal(username, user.Username);
     }
@@ -79,19 +76,15 @@ public class UserTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void SetUsername_WhenEmpty_ThrowsArgumentException(string? username)
+    public void Constructor_WhenUsernameEmpty_ThrowsArgumentException(string? username)
     {
-        User user = UserFactory.Create();
-
-        Assert.Throws<ArgumentException>(() => user.SetUsername(username));
+        Assert.Throws<ArgumentException>(() => UserFactory.Create(username: username!));
     }
 
     [Fact]
-    public void SetUsername_WhenTooLong_ThrowsArgumentException()
+    public void Constructor_WhenUsernameTooLong_ThrowsArgumentException()
     {
-        User user = UserFactory.Create();
-
-        Assert.Throws<ArgumentException>(() => user.SetUsername(new string('a', User.UsernameMaxLength + 1)));
+        Assert.Throws<ArgumentException>(() => UserFactory.Create(username: new string('a', User.UsernameMaxLength + 1)));
     }
 
     [Theory]
@@ -101,12 +94,9 @@ public class UserTests
     [InlineData("ali--ce")]
     [InlineData("ali ce")]
     [InlineData("joão")]
-    public void SetUsername_WithInvalidCharacters_ThrowsBusinessRuleException(string username)
+    public void Constructor_WhenUsernameHasInvalidCharacters_ThrowsBusinessRuleException(string username)
     {
-        User user = UserFactory.Create();
-
-        Assert.Throws<BusinessRuleException>(() => user.SetUsername(username));
-        Assert.Equal("alice", user.Username);
+        Assert.Throws<BusinessRuleException>(() => UserFactory.Create(username: username));
     }
 
     [Theory]
@@ -118,12 +108,11 @@ public class UserTests
     [InlineData("user+tag", "user_tag")]
     [InlineData("-john_", "john")]
     [InlineData("João Conceição", "joao_conceicao")]
-    public void ToUsernameCandidate_ProducesUsernameAcceptedBySetUsername(string seed, string expected)
+    public void ToUsernameCandidate_ProducesUsernameAcceptedByTheConstructor(string seed, string expected)
     {
         string candidate = User.ToUsernameCandidate(seed);
-        User user = UserFactory.Create();
 
-        user.SetUsername(candidate);
+        User user = UserFactory.Create(username: candidate);
 
         Assert.Equal(expected, candidate);
         Assert.Equal(expected, user.Username);
@@ -144,7 +133,7 @@ public class UserTests
         string candidate = User.ToUsernameCandidate(new string('a', 60), reservedLength: 4);
 
         Assert.Equal(User.UsernameMaxLength - 4, candidate.Length);
-        UserFactory.Create().SetUsername(candidate + "1234");
+        UserFactory.Create(username: candidate + "1234");
     }
 
     [Fact]
