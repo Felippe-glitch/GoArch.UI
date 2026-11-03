@@ -1,4 +1,5 @@
 using System.Linq;
+using GoArchUI.Core.App.Common.Storage;
 using GoArchUI.Core.App.Components.DataTransfer.Request;
 using GoArchUI.Core.App.Components.DataTransfer.Response;
 using GoArchUI.Core.CrossCutting.Pagination;
@@ -24,24 +25,33 @@ public class ComponentProfile : IRegister
 
         config.NewConfig<RejectComponentRequest, RejectComponentCommand>();
 
-        config.NewConfig<ListComponentsRequest, ListComponentsFilter>();
+        config.NewConfig<ListComponentsRequest, ListComponentsFilter>()
+            .Ignore(dest => dest.AuthorId)
+            .Map(dest => dest.TechnologySlug, src => src.Technology)
+            .Map(dest => dest.TagSlugs, src => src.Tags);
 
         config.NewConfig<Component, ComponentResponse>()
             .Map(dest => dest.TagIds, src => src.Tags.Select(t => t.TagId).ToList());
 
         config.NewConfig<CatalogRef, CatalogRefResponse>();
 
-        config.NewConfig<ComponentSummary, ComponentListItemResponse>();
+        // Media URLs come from MediaLinks, passed to the mapping by the AppService.
+        config.NewConfig<ComponentSummary, ComponentListItemResponse>()
+            .Map(dest => dest.CoverUrl, src => MediaLinks.Current.UrlFor(src.CoverObjectKey));
 
-        config.NewConfig<ComponentSummary, ModerationQueueItemResponse>();
+        config.NewConfig<ComponentSummary, ModerationQueueItemResponse>()
+            .Map(dest => dest.CoverUrl, src => MediaLinks.Current.UrlFor(src.CoverObjectKey));
 
         config.NewConfig<ComponentDetails, ComponentDetailsResponse>();
+
+        config.NewConfig<ComponentDetails, ModerationComponentDetailsResponse>();
 
         config.NewConfig<ComponentVariantDetails, ComponentVariantDetailsResponse>();
 
         config.NewConfig<ComponentFileDetails, ComponentFileDetailsResponse>();
 
-        config.NewConfig<ComponentPreviewDetails, ComponentPreviewDetailsResponse>();
+        config.NewConfig<ComponentPreviewDetails, ComponentPreviewDetailsResponse>()
+            .Map(dest => dest.MediaUrl, src => MediaLinks.Current.UrlFor(src.ObjectKey));
 
         config.NewConfig<PaginatedResult<ComponentSummary>, PaginatedResponse<ComponentListItemResponse>>()
             .Map(dest => dest.Page, src => src.PageNumber)

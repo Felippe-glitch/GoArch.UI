@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.IdentityModel.JsonWebTokens;
 using RedisRateLimiting;
 using StackExchange.Redis;
 
@@ -12,9 +14,11 @@ namespace GoArchUI.Core.Api.Config;
 
 /// <summary>
 /// Global per-client rate limiting, plus a strict policy for credential checks (login, registration,
-/// password change) and a looser one for session upkeep (refresh, logout). Values live under
-/// <c>RateLimit</c>. A client is an IPv4 address or an IPv6 /64. Lives in the API project because it depends on the ASP.NET Core
-/// framework (RateLimiting/HttpOverrides).
+/// password change), a looser one for session upkeep (refresh, logout) and per-user ones for catalog
+/// changes and uploads. Values live under <c>RateLimit</c>. A client is an IPv4 address or an IPv6 /64;
+/// the per-user policies count the authenticated user instead, wherever they connect from (they fall
+/// back to the client when there is no user). Lives in the API project because it depends on the
+/// ASP.NET Core framework (RateLimiting/HttpOverrides).
 /// <para>
 /// With <c>ConnectionStrings:Redis</c> the counters live in Redis, shared by every instance;
 /// in memory, N instances behind a load balancer would each allow the full limit (N times the
@@ -32,6 +36,15 @@ public static class RateLimitConfig
     /// </summary>
     public const string SessionPolicyName = "session";
 
+    /// <summary>Author changes to the catalog, moderation, tag administration and upload confirmations.</summary>
+    public const string CatalogWritePolicyName = "catalog-write";
+
+    /// <summary>
+    /// Pre-signed upload URLs. Tighter than <see cref="CatalogWritePolicyName"/>: each one lets the
+    /// browser put up to 50 MB in the bucket.
+    /// </summary>
+    public const string UploadPolicyName = "uploads";
+
     private const string GlobalPolicyKey = "global";
 
     public static IServiceCollection AddCustomRateLimiter(this IServiceCollection services, IConfiguration configuration)
@@ -47,6 +60,12 @@ public static class RateLimitConfig
         // Refresh/logout: no password involved, so only abuse needs bounding, not guessing.
         int sessionPermitLimit = configuration.GetValue("RateLimit:Session:PermitLimit", 30);
         TimeSpan sessionWindow = TimeSpan.FromSeconds(configuration.GetValue("RateLimit:Session:WindowSeconds", 60));
+
+        int catalogWritePermitLimit = configuration.GetValue("RateLimit:CatalogWrite:PermitLimit", 60);
+        TimeSpan catalogWriteWindow = TimeSpan.FromSeconds(configuration.GetValue("RateLimit:CatalogWrite:WindowSeconds", 60));
+
+        int uploadPermitLimit = configuration.GetValue("RateLimit:Uploads:PermitLimit", 20);
+        TimeSpan uploadWindow = TimeSpan.FromSeconds(configuration.GetValue("RateLimit:Uploads:WindowSeconds", 600));
 
         bool useRedis = RedisConfig.IsConfigured(configuration);
 
@@ -67,6 +86,12 @@ public static class RateLimitConfig
             options.AddPolicy(SessionPolicyName, context =>
                 CreatePartition(context, SessionPolicyName, sessionPermitLimit, sessionWindow, queueLimit: 0, useRedis));
 
+            options.AddPolicy(CatalogWritePolicyName, context =>
+                CreatePartition(context, CatalogWritePolicyName, catalogWritePermitLimit, catalogWriteWindow, queueLimit: 0, useRedis, perUser: true));
+
+            options.AddPolicy(UploadPolicyName, context =>
+                CreatePartition(context, UploadPolicyName, uploadPermitLimit, uploadWindow, queueLimit: 0, useRedis, perUser: true));
+
             options.OnRejected = async (context, cancellationToken) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out TimeSpan retryAfter))
@@ -83,12 +108,13 @@ public static class RateLimitConfig
     }
 
     private static RateLimitPartition<string> CreatePartition(
-        HttpContext context, string policy, int permitLimit, TimeSpan window, int queueLimit, bool useRedis)
+        HttpContext context, string policy, int permitLimit, TimeSpan window, int queueLimit, bool useRedis, bool perUser = false)
     {
-        string clientIp = ClientKey(context.Connection.RemoteIpAddress);
+        // The user is known here only because UseRateLimiter runs after UseAuthentication (Program.cs).
+        string client = (perUser ? UserKey(context.User) : null) ?? ClientKey(context.Connection.RemoteIpAddress);
 
         if (!useRedis)
-            return RateLimitPartition.GetFixedWindowLimiter(clientIp, _ => new FixedWindowRateLimiterOptions
+            return RateLimitPartition.GetFixedWindowLimiter(client, _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = permitLimit,
                 Window = window,
@@ -103,7 +129,7 @@ public static class RateLimitConfig
         // The partition key is also the Redis key, so every instance counts the same client together.
         // Sliding window: a fixed one lets a client spend the limit at the end of one window and
         // again at the start of the next, twice the rate in a few seconds.
-        return RateLimitPartition.Get($"ratelimit:{policy}:{clientIp}", key =>
+        return RateLimitPartition.Get($"ratelimit:{policy}:{client}", key =>
             new FailOpenRateLimiter(
                 new RedisSlidingWindowRateLimiter<string>(key, new RedisSlidingWindowRateLimiterOptions
                 {
@@ -113,6 +139,9 @@ public static class RateLimitConfig
                 }),
                 logger));
     }
+
+    private static string? UserKey(ClaimsPrincipal user)
+        => user.FindFirstValue(JwtRegisteredClaimNames.Sub) is { Length: > 0 } id ? $"user:{id}" : null;
 
     /// <summary>
     /// Who a request counts against. An IPv6 subscriber usually holds a whole /64 (2^64 addresses),

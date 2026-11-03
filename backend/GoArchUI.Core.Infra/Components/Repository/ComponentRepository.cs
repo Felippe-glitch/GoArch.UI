@@ -32,6 +32,12 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
             .AsSplitQuery()
             .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
 
+    public async Task<Guid?> GetAuthorIdAsync(Guid id, CancellationToken cancellationToken = default)
+        => await _context.Components
+            .Where(c => c.Id == id)
+            .Select(c => (Guid?)c.AuthorId)
+            .SingleOrDefaultAsync(cancellationToken);
+
     public async Task<bool> SlugExistsAsync(Guid authorId, string slug, CancellationToken cancellationToken = default)
     {
         string normalized = Component.NormalizeSlug(slug);
@@ -42,6 +48,9 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
     {
         filter ??= new ListComponentsFilter();
         IQueryable<Component> query = PubliclyVisible(_context.Components);
+
+        if (filter.AuthorId is Guid authorId)
+            query = query.Where(c => c.AuthorId == authorId);
 
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
@@ -85,15 +94,31 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
         // Usernames are stored normalized (lowercase), so this ignores case and still uses their unique index.
         string normalizedUsername = User.NormalizeUsername(username);
 
-        var component = await (
-                from c in PubliclyVisible(_context.Components)
-                join u in _context.Users on c.AuthorId equals u.Id
-                where u.Username == normalizedUsername && c.Slug == normalizedSlug
-                select new
-                {
-                    c.Id, c.Slug, c.Title, c.Description, c.License, c.UpdatedAt, c.PublishedAt,
-                    u.Username, u.DisplayName, u.AvatarUrl,
-                })
+        return await DetailsAsync(
+            from c in PubliclyVisible(_context.Components)
+            join u in _context.Users on c.AuthorId equals u.Id
+            where u.Username == normalizedUsername && c.Slug == normalizedSlug
+            select new DetailsRow { Component = c, Author = u },
+            cancellationToken);
+    }
+
+    public async Task<ComponentDetails?> GetDetailsAsync(Guid id, CancellationToken cancellationToken = default)
+        => await DetailsAsync(
+            from c in _context.Components
+            join u in _context.Users on c.AuthorId equals u.Id
+            where c.Id == id
+            select new DetailsRow { Component = c, Author = u },
+            cancellationToken);
+
+    private async Task<ComponentDetails?> DetailsAsync(IQueryable<DetailsRow> source, CancellationToken cancellationToken)
+    {
+        var component = await source
+            .Select(r => new
+            {
+                r.Component.Id, r.Component.Slug, r.Component.Title, r.Component.Description, r.Component.License,
+                r.Component.Status, r.Component.ReviewNote, r.Component.UpdatedAt, r.Component.SubmittedAt, r.Component.PublishedAt,
+                r.Author.Username, r.Author.DisplayName, r.Author.AvatarUrl, AuthorStatus = r.Author.Status,
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
         if (component is null)
@@ -142,11 +167,15 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
             Title = component.Title,
             Description = component.Description,
             License = component.License,
+            Status = component.Status,
+            ReviewNote = component.ReviewNote,
             AuthorUsername = component.Username,
             AuthorDisplayName = component.DisplayName,
             AuthorAvatarUrl = component.AvatarUrl,
+            AuthorStatus = component.AuthorStatus,
             Tags = tags.GetValueOrDefault(component.Id) ?? [],
             UpdatedAt = component.UpdatedAt,
+            SubmittedAt = component.SubmittedAt,
             PublishedAt = component.PublishedAt,
             Variants = variants.Select(v => new ComponentVariantDetails
             {
@@ -302,6 +331,12 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
     /// <summary>Makes % and _ in the user's text literal for LIKE (escape character: backslash).</summary>
     private static string EscapeLike(string value)
         => value.Replace(@"\", @"\\").Replace("%", @"\%").Replace("_", @"\_");
+
+    private sealed class DetailsRow
+    {
+        public Component Component { get; init; } = null!;
+        public User Author { get; init; } = null!;
+    }
 
     private sealed class ListRow
     {

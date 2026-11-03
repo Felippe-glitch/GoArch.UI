@@ -16,11 +16,8 @@ public record ComponentListItemResponse
     /// <summary>One per variant, in the order the variants were created.</summary>
     public IReadOnlyList<CatalogRefResponse> Technologies { get; init; } = [];
     public IReadOnlyList<CatalogRefResponse> Tags { get; init; } = [];
-    /// <summary>
-    /// Storage key of the cover: the first image preview (lowest sort order) of the first variant
-    /// that has one. Turned into a URL by the API, which knows the bucket's public address.
-    /// </summary>
-    public string CoverObjectKey { get; init; }
+    /// <summary>The first image preview (lowest sort order) of the first variant that has one.</summary>
+    public string CoverUrl { get; init; }
     public DateTime UpdatedAt { get; init; }
     public DateTime? SubmittedAt { get; init; }
     public DateTime? PublishedAt { get; init; }

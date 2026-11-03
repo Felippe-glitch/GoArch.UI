@@ -7,6 +7,12 @@ namespace GoArchUI.Core.Infra.Tags.Repository;
 
 public class TagRepository(GoArchUIDbContext context) : GenericRepository<Tag>(context), ITagRepository
 {
+    public async Task<IReadOnlyList<Tag>> ListAllAsync(CancellationToken cancellationToken = default)
+        => await _context.Tags
+            .AsNoTracking()
+            .OrderBy(t => t.Name)
+            .ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<Tag>> GetBySlugsAsync(IEnumerable<string> slugs, CancellationToken cancellationToken = default)
     {
         List<string> normalized = (slugs ?? [])

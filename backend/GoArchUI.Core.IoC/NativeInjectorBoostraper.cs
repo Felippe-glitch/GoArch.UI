@@ -9,6 +9,7 @@ using GoArchUI.Core.App.Auth.Settings;
 using GoArchUI.Core.App.Common;
 using GoArchUI.Core.App.Common.Email;
 using GoArchUI.Core.App.Common.Settings;
+using GoArchUI.Core.App.Common.Storage;
 using GoArchUI.Core.App.ComponentFiles.Service;
 using GoArchUI.Core.App.ComponentFiles.Service.Interface;
 using GoArchUI.Core.App.ComponentPreviews.Service;
@@ -18,6 +19,8 @@ using GoArchUI.Core.App.Components.Service;
 using GoArchUI.Core.App.Components.Service.Interface;
 using GoArchUI.Core.App.ComponentVariants.Service;
 using GoArchUI.Core.App.ComponentVariants.Service.Interface;
+using GoArchUI.Core.App.StorageObjects.Service;
+using GoArchUI.Core.App.StorageObjects.Service.Interface;
 using GoArchUI.Core.App.Tags.Service;
 using GoArchUI.Core.App.Tags.Service.Interface;
 using GoArchUI.Core.App.Technologies.Service;
@@ -57,6 +60,7 @@ using GoArchUI.Core.Infra.Components.Repository;
 using GoArchUI.Core.Infra.DomainEvents;
 using GoArchUI.Core.Infra.Emails;
 using GoArchUI.Core.Infra.Settings;
+using GoArchUI.Core.Infra.Storage;
 using GoArchUI.Core.Infra.StorageObjects.Repository;
 using GoArchUI.Core.Infra.Tags.Repository;
 using GoArchUI.Core.Infra.Technologies.Repository;
@@ -67,6 +71,7 @@ using GoArchUI.Core.IoC.Config.Cache;
 using GoArchUI.Core.IoC.Config.Database;
 using GoArchUI.Core.Jobs.Auth;
 using GoArchUI.Core.Jobs.Emails;
+using GoArchUI.Core.Jobs.StorageObjects;
 
 namespace GoArchUI.Core.IoC;
 
@@ -82,7 +87,7 @@ public static class NativeInjectorBoostraper
                 .AddApplication(configuration)
                 .AddJwtAuth(configuration)
                 .AddDomain()
-                .AddJobs();
+                .AddJobs(configuration);
     }
 
     public static IServiceCollection AddDomain(this IServiceCollection services)
@@ -108,12 +113,15 @@ public static class NativeInjectorBoostraper
         services.AddScoped<IUserAppService, UserAppService>();
         services.AddScoped<IUserSettingAppService, UserSettingAppService>();
         services.AddScoped<IAuthAppService, AuthAppService>();
+        services.AddScoped<IComponentAccess, ComponentAccess>();
         services.AddScoped<IComponentAppService, ComponentAppService>();
         services.AddScoped<IComponentVariantAppService, ComponentVariantAppService>();
         services.AddScoped<IComponentFileAppService, ComponentFileAppService>();
         services.AddScoped<IComponentPreviewAppService, ComponentPreviewAppService>();
         services.AddScoped<ITechnologyAppService, TechnologyAppService>();
         services.AddScoped<ITagAppService, TagAppService>();
+        services.AddScoped<IStorageObjectAppService, StorageObjectAppService>();
+        services.AddScoped<IMediaLinkFactory, MediaLinkFactory>();
         services.Configure<LockoutSettings>(configuration.GetSection("RateLimit:Auth"));
         services.Configure<EmbedSettings>(configuration.GetSection("Catalog:Embed"));
 
@@ -121,6 +129,11 @@ public static class NativeInjectorBoostraper
         services.AddOptions<FrontendSettings>()
             .Bind(configuration.GetSection("Frontend"))
             .Validate(settings => settings.IsValid, "Frontend:BaseUrl must be an absolute http(s) URL: e-mail links are built from it.")
+            .ValidateOnStart();
+
+        services.AddOptions<StorageSettings>()
+            .Bind(configuration.GetSection("Storage"))
+            .Validate(settings => settings.IsValid, "Storage:PublicBaseUrl must be an absolute http(s) URL (media URLs are built from it) and Storage:UploadUrlMinutes between 1 and 60.")
             .ValidateOnStart();
 
         return services;
@@ -147,6 +160,23 @@ public static class NativeInjectorBoostraper
         services.AddScoped<IDomainEventOutbox, DomainEventOutbox>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddEmail(configuration, environment);
+        services.AddObjectStorage(configuration);
+
+        return services;
+    }
+
+    public static IServiceCollection AddObjectStorage(this IServiceCollection services, IConfiguration configuration)
+    {
+        R2Settings settings = new();
+        configuration.GetSection("Storage:R2").Bind(settings);
+
+        if (!settings.IsValid)
+            throw new Exception(
+                "Object storage not configured (section 'Storage:R2': AccessKeyId, SecretAccessKey, Bucket and " +
+                "AccountId, or ServiceUrl for MinIO). Keys go in user-secrets or environment variables.");
+
+        services.AddSingleton(settings);
+        services.AddSingleton<IObjectStorage, R2ObjectStorage>();
 
         return services;
     }
@@ -213,10 +243,12 @@ public static class NativeInjectorBoostraper
         return services;
     }
 
-    public static IServiceCollection AddJobs(this IServiceCollection services)
+    public static IServiceCollection AddJobs(this IServiceCollection services, IConfiguration configuration)
     {
+        services.Configure<StorageCleanupSettings>(configuration.GetSection("Storage:Cleanup"));
         services.AddHostedService<EmailDispatcherJob>();
         services.AddHostedService<AuthCleanupJob>();
+        services.AddHostedService<StorageCleanupJob>();
 
         return services;
     }

@@ -182,6 +182,31 @@ public class ComponentServiceTests
     }
 
     [Fact]
+    public async Task Edit_WithOnlyTheTitle_KeepsDescriptionAndLicense()
+    {
+        Component component = _catalog.GivenDraft();
+        string? description = component.Description;
+        string license = component.License;
+
+        await Service.Edit(component.Id, new EditComponentCommand { Title = "Card de Perfil" }, Now, Ct);
+
+        Assert.Equal("Card de Perfil", component.Title);
+        Assert.Equal(description, component.Description);
+        Assert.Equal(license, component.License);
+    }
+
+    [Fact]
+    public async Task Edit_WithEmptyDescription_ClearsIt()
+    {
+        Component component = _catalog.GivenDraft();
+        await Service.Edit(component.Id, new EditComponentCommand { Description = "Algo" }, Now, Ct);
+
+        await Service.Edit(component.Id, new EditComponentCommand { Description = "" }, Now, Ct);
+
+        Assert.Null(component.Description);
+    }
+
+    [Fact]
     public async Task Edit_WhileRejected_IsAllowedAndStaysRejected()
     {
         Component component = await _catalog.GivenRejected();
@@ -424,7 +449,7 @@ public class ComponentServiceTests
     {
         Component component = await _catalog.GivenPendingReview();
 
-        await Service.Reject(component.Id, new RejectComponentCommand { Note = "  Faltou o preview.  " }, Now.AddDays(1), Ct);
+        await Service.Reject(component.Id, CatalogFixture.ModeratorId, new RejectComponentCommand { Note = "  Faltou o preview.  " }, Now.AddDays(1), Ct);
 
         Assert.Equal(ComponentStatusEnum.Rejected, component.Status);
         Assert.Equal("Faltou o preview.", component.ReviewNote);
@@ -442,8 +467,19 @@ public class ComponentServiceTests
     {
         Component component = await _catalog.GivenPendingReview();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => Service.Reject(component.Id, new RejectComponentCommand { Note = note }, Now, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => Service.Reject(component.Id, CatalogFixture.ModeratorId, new RejectComponentCommand { Note = note }, Now, Ct));
         Assert.Equal(ComponentStatusEnum.PendingReview, component.Status);
+    }
+
+    [Fact]
+    public async Task Reject_ByTheAuthor_ThrowsBusinessRule()
+    {
+        Component component = await _catalog.GivenPendingReview();
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            Service.Reject(component.Id, component.AuthorId, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
+        Assert.Equal(ComponentStatusEnum.PendingReview, component.Status);
+        Assert.Null(component.ReviewNote);
     }
 
     [Fact]
@@ -452,7 +488,7 @@ public class ComponentServiceTests
         Component component = _catalog.GivenDraft();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            Service.Reject(component.Id, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
+            Service.Reject(component.Id, CatalogFixture.ModeratorId, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
     }
 
     [Fact]
@@ -461,7 +497,7 @@ public class ComponentServiceTests
         Component component = await _catalog.GivenPublished();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            Service.Reject(component.Id, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
+            Service.Reject(component.Id, CatalogFixture.ModeratorId, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
         Assert.Equal(ComponentStatusEnum.Published, component.Status);
     }
 

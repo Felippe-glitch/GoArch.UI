@@ -107,6 +107,18 @@ public class ComponentVariantServiceTests
     }
 
     [Fact]
+    public async Task Edit_WithOnlyTheVersion_KeepsTheEntryPath()
+    {
+        Component component = _catalog.GivenDraft();
+        ComponentVariant variant = await _catalog.GivenVariant(component);
+
+        await Service.Edit(component.Id, variant.Id, new EditComponentVariantCommand { FrameworkVersion = "21" }, Now, Ct);
+
+        Assert.Equal("21", variant.FrameworkVersion);
+        Assert.Equal(CatalogFixture.EntryPath, variant.EntryPath);
+    }
+
+    [Fact]
     public async Task Edit_UnknownVariant_ThrowsNotFound()
     {
         Component component = _catalog.GivenDraft();

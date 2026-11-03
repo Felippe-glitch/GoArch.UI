@@ -41,8 +41,10 @@ public class ComponentVariantService(IComponentService componentService, ITechno
         Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = Validate(component, variantId);
 
-        variant.SetFrameworkVersion(command.FrameworkVersion);
-        variant.SetEntryPath(command.EntryPath);
+        if (command.FrameworkVersion is not null)
+            variant.SetFrameworkVersion(command.FrameworkVersion);
+        if (command.EntryPath is not null)
+            variant.SetEntryPath(command.EntryPath);
         variant.Touch(utcNow);
         component.Touch(utcNow);
 

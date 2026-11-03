@@ -8,6 +8,18 @@ namespace GoArchUI.Core.Infra.StorageObjects.Repository;
 
 public class StorageObjectRepository(GoArchUIDbContext context) : GenericRepository<StorageObject>(context), IStorageObjectRepository
 {
+    public async Task<IReadOnlyList<StorageObject>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        List<Guid> distinct = (ids ?? []).Distinct().ToList();
+
+        if (distinct.Count == 0)
+            return [];
+
+        return await _context.StorageObjects
+            .Where(s => distinct.Contains(s.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<StorageObject>> ListExpiredPendingAsync(DateTime olderThan, int take, CancellationToken cancellationToken = default)
         => await _context.StorageObjects
             .Where(s => s.Status == StorageObjectStatusEnum.Pending && s.CreatedAt < olderThan)

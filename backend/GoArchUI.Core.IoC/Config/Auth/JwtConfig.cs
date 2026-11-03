@@ -72,6 +72,8 @@ public static class JwtConfig
             options.FallbackPolicy = new AuthorizationPolicyBuilder()
                 .RequireAuthenticatedUser()
                 .Build();
+
+            options.AddRolePolicies();
         });
 
         return services;

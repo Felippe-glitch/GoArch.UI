@@ -5,6 +5,8 @@ using GoArchUI.Core.App.Common;
 using GoArchUI.Core.App.ComponentFiles.DataTransfer.Request;
 using GoArchUI.Core.App.ComponentFiles.DataTransfer.Response;
 using GoArchUI.Core.App.ComponentFiles.Service.Interface;
+using GoArchUI.Core.App.Components.DataTransfer.Response;
+using GoArchUI.Core.App.Components.Service.Interface;
 using GoArchUI.Core.Domain.ComponentFiles.Command;
 using GoArchUI.Core.Domain.ComponentFiles.Entity;
 using GoArchUI.Core.Domain.ComponentFiles.Interfaces.Service;
@@ -18,23 +20,32 @@ namespace GoArchUI.Core.App.ComponentFiles.Service;
 /// </summary>
 public class ComponentFileAppService(
     IComponentFileService componentFileService,
+    IComponentAccess componentAccess,
     IUnitOfWork unitOfWork,
     IMapper mapper,
     TimeProvider timeProvider) : IComponentFileAppService
 {
-    public async Task<ComponentFileResponse> UpsertAsync(Guid componentId, Guid variantId, UpsertComponentFileRequest request, CancellationToken cancellationToken)
+    public async Task<ComponentChangeResponse<ComponentFileResponse>> UpsertAsync(Guid componentId, Guid variantId, Guid actorId, UpsertComponentFileRequest request, CancellationToken cancellationToken)
     {
+        await componentAccess.EnsureAuthor(componentId, actorId, cancellationToken);
         ComponentFile file = await componentFileService.Upsert(
             componentId, variantId, mapper.Map<UpsertComponentFileCommand>(request), UtcNow(), cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
 
-        return mapper.Map<ComponentFileResponse>(file);
+        return new ComponentChangeResponse<ComponentFileResponse>
+        {
+            Component = await componentAccess.StateAsync(componentId, cancellationToken),
+            Item = mapper.Map<ComponentFileResponse>(file),
+        };
     }
 
-    public async Task RemoveAsync(Guid componentId, Guid variantId, string path, CancellationToken cancellationToken)
+    public async Task<ComponentStateResponse> RemoveAsync(Guid componentId, Guid variantId, Guid actorId, string path, CancellationToken cancellationToken)
     {
+        await componentAccess.EnsureAuthor(componentId, actorId, cancellationToken);
         await componentFileService.Remove(componentId, variantId, path, UtcNow(), cancellationToken);
         await unitOfWork.CommitAsync(cancellationToken);
+
+        return await componentAccess.StateAsync(componentId, cancellationToken);
     }
 
     private DateTime UtcNow() => timeProvider.GetUtcNow().UtcDateTime;

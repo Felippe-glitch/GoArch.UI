@@ -17,6 +17,7 @@ public interface IComponentService
     /// <summary>A new draft. The slug cannot be taken among the author's own components.</summary>
     Task<Component> Create(CreateComponentCommand command, DateTime utcNow, CancellationToken cancellationToken);
 
+    /// <summary>Partial: null fields keep their value; an empty description clears it.</summary>
     Task<Component> Edit(Guid id, EditComponentCommand command, DateTime utcNow, CancellationToken cancellationToken);
 
     /// <summary>Replaces the tag set with up to <c>ComponentService.MaxTags</c> existing tags; unknown ids are refused.</summary>
@@ -28,7 +29,8 @@ public interface IComponentService
     /// <summary>Publishes a component waiting for review. Its author cannot approve it.</summary>
     Task<Component> Approve(Guid id, Guid actorId, DateTime utcNow, CancellationToken cancellationToken);
 
-    Task<Component> Reject(Guid id, RejectComponentCommand command, DateTime utcNow, CancellationToken cancellationToken);
+    /// <summary>Its author cannot reject it either.</summary>
+    Task<Component> Reject(Guid id, Guid actorId, RejectComponentCommand command, DateTime utcNow, CancellationToken cancellationToken);
 
     /// <summary>
     /// Deletes the component with its variants, files, previews and tag links, in any status, and

@@ -4,6 +4,9 @@ namespace GoArchUI.Core.Domain.Tags.Repository;
 
 public interface ITagRepository : IGenericRepository<Tag>
 {
+    /// <summary>By name.</summary>
+    Task<IReadOnlyList<Tag>> ListAllAsync(CancellationToken cancellationToken = default);
+
     /// <summary>The tags among <paramref name="slugs"/> that exist; unknown slugs are simply left out.</summary>
     Task<IReadOnlyList<Tag>> GetBySlugsAsync(IEnumerable<string> slugs, CancellationToken cancellationToken = default);
 

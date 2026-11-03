@@ -37,6 +37,17 @@ services:
       Databases__Cassandra__Username: goarch
       Databases__Cassandra__Password: "1234"
 
+      # --- Storage (binds onto Storage in appsettings) ---
+      # The API reaches MinIO by its service name; the browser, which PUTs the files
+      # with the pre-signed URLs and loads the media, through the published port.
+      Storage__PublicBaseUrl: http://localhost:9000/goarch-media
+      Storage__R2__ServiceUrl: http://minio:9000
+      Storage__R2__PublicServiceUrl: http://localhost:9000
+      Storage__R2__Bucket: goarch-media
+      Storage__R2__Region: us-east-1
+      Storage__R2__AccessKeyId: minioadmin
+      Storage__R2__SecretAccessKey: minioadmin
+
       # --- E-mail (binds onto Email in appsettings) ---
       # Relayed to the Mailpit catcher below: nothing leaves the machine, and every
       # message shows up in its web inbox at http://localhost:8025.
@@ -52,6 +63,8 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      minio-init:
+        condition: service_completed_successfully
     networks:
       - goarchui-core-net
     restart: unless-stopped
@@ -67,6 +80,46 @@ services:
     networks:
       - goarchui-core-net
     restart: unless-stopped
+
+  # S3-compatible stand-in for Cloudflare R2: the same code talks to both (Storage:R2:ServiceUrl).
+  # 9000 is the S3 API (uploads and public reads), 9001 the web console (minioadmin/minioadmin).
+  # Allows cross-origin requests by default, so the Angular dev server can PUT to it.
+  minio:
+    image: minio/minio:latest
+    container_name: goarchui-core-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - goarchui-core-minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - goarchui-core-net
+    restart: unless-stopped
+
+  # One-shot: creates the bucket with anonymous read, like the public R2 bucket (keys are
+  # unguessable UUIDs). Uploads still need a pre-signed URL.
+  minio-init:
+    image: minio/mc:latest
+    container_name: goarchui-core-minio-init
+    entrypoint: >
+      sh -c "mc alias set local http://minio:9000 minioadmin minioadmin
+      && mc mb --ignore-existing local/goarch-media
+      && mc anonymous set download local/goarch-media"
+    depends_on:
+      minio:
+        condition: service_healthy
+    networks:
+      - goarchui-core-net
+    restart: "no"
 
   postgres:
     image: postgres:17-alpine
@@ -164,3 +217,4 @@ volumes:
   goarchui-core-postgres-data:
   goarchui-core-redis-data:
   goarchui-core-cassandra-data:
+  goarchui-core-minio-data:

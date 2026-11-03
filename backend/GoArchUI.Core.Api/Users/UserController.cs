@@ -8,7 +8,7 @@ using GoArchUI.Core.App.Users.DataTransfer.Request;
 using GoArchUI.Core.App.Users.DataTransfer.Response;
 using GoArchUI.Core.App.Users.Service.Interface;
 using GoArchUI.Core.CrossCutting.Pagination;
-using GoArchUI.Core.Domain.Users.Enums;
+using GoArchUI.Core.IoC.Config.Auth;
 
 namespace GoArchUI.Core.Api.Users;
 
@@ -17,8 +17,6 @@ namespace GoArchUI.Core.Api.Users;
 [Produces("application/json")]
 public class UserController(IUserAppService userAppService) : ControllerBase
 {
-    private const string AdminRole = nameof(UserRoleEnum.Admin);
-
     /// <summary>Creates a new account with the <c>User</c> role and e-mails a confirmation link.</summary>
     /// <remarks>
     /// Always answers 202, whether or not the e-mail already had an account, so the endpoint cannot
@@ -82,7 +80,7 @@ public class UserController(IUserAppService userAppService) : ControllerBase
 
     /// <summary>Lists users, paginated and optionally filtered by status and role.</summary>
     [HttpGet]
-    [Authorize(Roles = AdminRole)]
+    [Authorize(Policy = RolePolicies.RequireAdminRole)]
     [ProducesResponseType<PaginatedResponse<UserResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -91,7 +89,7 @@ public class UserController(IUserAppService userAppService) : ControllerBase
 
     /// <summary>Returns a user by id.</summary>
     [HttpGet("{id:guid}")]
-    [Authorize(Roles = AdminRole)]
+    [Authorize(Policy = RolePolicies.RequireAdminRole)]
     [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -101,7 +99,7 @@ public class UserController(IUserAppService userAppService) : ControllerBase
 
     /// <summary>Activates, suspends, deactivates or deletes another user.</summary>
     [HttpPatch("{id:guid}/status")]
-    [Authorize(Roles = AdminRole)]
+    [Authorize(Policy = RolePolicies.RequireAdminRole)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

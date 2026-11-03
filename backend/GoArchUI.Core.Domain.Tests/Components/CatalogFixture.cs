@@ -132,7 +132,7 @@ internal sealed class CatalogFixture
         StorageObject storageObject = new("goarch-media", "previews", extension, contentType, 1024, uploadedBy ?? AuthorId, Now);
         StoredObjects.Add(storageObject);
         if (ready)
-            StorageObjects.Confirm(storageObject.Id, 1024, null, Now, Ct).GetAwaiter().GetResult();
+            StorageObjects.Confirm(storageObject.Id, 1024, contentType, null, Now, Ct).GetAwaiter().GetResult();
         return storageObject;
     }
 
@@ -162,7 +162,7 @@ internal sealed class CatalogFixture
         => await Components.SubmitForReview((await GivenSubmittable()).Id, Now, Ct);
 
     public async Task<Component> GivenRejected()
-        => await Components.Reject((await GivenPendingReview()).Id, new RejectComponentCommand { Note = "Faltou o preview." }, Now, Ct);
+        => await Components.Reject((await GivenPendingReview()).Id, ModeratorId, new RejectComponentCommand { Note = "Faltou o preview." }, Now, Ct);
 
     public async Task<Component> GivenPublished()
         => await Components.Approve((await GivenPendingReview()).Id, ModeratorId, Now, Ct);

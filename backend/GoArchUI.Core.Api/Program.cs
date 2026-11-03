@@ -64,9 +64,11 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors(CorsConfig.PolicyName);
+// Authentication first, so the per-user rate limit policies see who is calling. Validating a JWT is
+// cheap (signature and claims, no I/O), so requests over the limit still cost little.
+app.UseAuthentication();
 app.UseRateLimiter();
 app.UseRequestTimeouts();
-app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();

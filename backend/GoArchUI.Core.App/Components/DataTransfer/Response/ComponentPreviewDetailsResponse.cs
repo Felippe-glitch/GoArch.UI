@@ -7,8 +7,8 @@ public record ComponentPreviewDetailsResponse
 {
     public Guid Id { get; init; }
     public PreviewKindEnum Kind { get; init; }
-    /// <summary>Images and videos: storage key, turned into a URL by the API.</summary>
-    public string ObjectKey { get; init; }
+    /// <summary>Images and videos: public URL of the file.</summary>
+    public string MediaUrl { get; init; }
     /// <summary>Images and videos: the stored content type.</summary>
     public string ContentType { get; init; }
     /// <summary>Embeds: the https URL.</summary>

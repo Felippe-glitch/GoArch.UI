@@ -52,9 +52,12 @@ public class ComponentService(
     {
         Component component = await BeginEdit(id, cancellationToken);
 
-        component.SetTitle(command.Title);
-        component.SetDescription(command.Description);
-        component.SetLicense(command.License);
+        if (command.Title is not null)
+            component.SetTitle(command.Title);
+        if (command.Description is not null)
+            component.SetDescription(command.Description);
+        if (command.License is not null)
+            component.SetLicense(command.License);
         component.Touch(utcNow);
 
         return component;
@@ -119,9 +122,12 @@ public class ComponentService(
         return component;
     }
 
-    public async Task<Component> Reject(Guid id, RejectComponentCommand command, DateTime utcNow, CancellationToken cancellationToken)
+    public async Task<Component> Reject(Guid id, Guid actorId, RejectComponentCommand command, DateTime utcNow, CancellationToken cancellationToken)
     {
         Component component = await ValidatePendingReview(id, cancellationToken);
+
+        if (component.AuthorId == actorId)
+            throw new BusinessRuleException("You cannot reject your own component.");
 
         // Required: SetReviewNote only lets null through to clear it.
         component.SetReviewNote(command.Note ?? string.Empty);

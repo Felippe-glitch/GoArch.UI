@@ -3,6 +3,8 @@ namespace GoArchUI.Core.Domain.Components.Repository.Filters;
 /// <summary>Public listing filters; each one applies only when set.</summary>
 public class ListComponentsFilter
 {
+    /// <summary>Only components of this author.</summary>
+    public Guid? AuthorId { get; set; }
     /// <summary>Part of the title, ignoring case.</summary>
     public string Search { get; set; }
     /// <summary>Only components with a variant in this technology.</summary>

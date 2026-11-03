@@ -4,11 +4,12 @@ using GoArchUI.Core.Domain.ComponentVariants.Entity;
 
 namespace GoArchUI.Core.App.ComponentVariants.DataTransfer.Request;
 
+/// <summary>Partial update: only the fields sent change.</summary>
 public class EditComponentVariantRequest
 {
-    [Required, MaxLength(ComponentVariant.FrameworkVersionMaxLength)]
+    [MaxLength(ComponentVariant.FrameworkVersionMaxLength)]
     public string FrameworkVersion { get; set; }
 
-    [Required, MaxLength(CatalogText.FilePathMaxLength)]
+    [MaxLength(CatalogText.FilePathMaxLength)]
     public string EntryPath { get; set; }
 }

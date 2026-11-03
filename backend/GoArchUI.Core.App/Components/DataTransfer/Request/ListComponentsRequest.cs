@@ -13,11 +13,11 @@ public class ListComponentsRequest : PaginatedRequest<ComponentListItemResponse>
     /// <summary>Part of the title, ignoring case.</summary>
     public string Search { get; set; }
 
-    /// <summary>Only components with a variant in this technology.</summary>
-    public string TechnologySlug { get; set; }
+    /// <summary>Slug of a technology: only components with a variant in it.</summary>
+    public string Technology { get; set; }
 
-    /// <summary>Only components with every one of these tags.</summary>
-    public List<string> TagSlugs { get; set; }
+    /// <summary>Tag slugs (<c>tags=a&amp;tags=b</c>): only components with every one of them.</summary>
+    public List<string> Tags { get; set; }
 
     public ListComponentsRequest() : base(pageSize: 20) { }
 }

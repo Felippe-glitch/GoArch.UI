@@ -95,6 +95,23 @@ public class TagServiceTests
     }
 
     [Fact]
+    public async Task Delete_RemovesTheTag()
+    {
+        Tag tag = Given("Botão");
+
+        await _service.Delete(tag.Id, Ct);
+
+        await _repository.Received(1).DeleteAsync(tag, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Delete_Unknown_ThrowsNotFound()
+    {
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.Delete(Guid.CreateVersion7(), Ct));
+        await _repository.DidNotReceive().DeleteAsync(Arg.Any<Tag>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task Rename_ChangesTheNameAndRegeneratesTheSlug()
     {
         Tag tag = Given("Botao");

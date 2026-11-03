@@ -12,6 +12,8 @@ public class TagProfile : IRegister
     {
         config.NewConfig<CreateTagRequest, CreateTagCommand>();
 
+        config.NewConfig<RenameTagRequest, RenameTagCommand>();
+
         config.NewConfig<Tag, TagResponse>();
     }
 }

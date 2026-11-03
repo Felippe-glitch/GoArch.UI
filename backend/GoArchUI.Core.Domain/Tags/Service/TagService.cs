@@ -32,6 +32,13 @@ public class TagService(ITagRepository tagRepository) : ITagService
         return tag;
     }
 
+    public async Task Delete(Guid id, CancellationToken cancellationToken)
+    {
+        Tag tag = await Validate(id, cancellationToken);
+
+        await tagRepository.DeleteAsync(tag, cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Tag>> ValidateByIds(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
     {
         List<Guid> distinct = (ids ?? []).Where(id => id != Guid.Empty).Distinct().ToList();

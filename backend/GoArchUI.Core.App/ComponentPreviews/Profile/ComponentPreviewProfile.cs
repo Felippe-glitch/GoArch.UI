@@ -1,3 +1,4 @@
+using GoArchUI.Core.App.Common.Storage;
 using GoArchUI.Core.App.ComponentPreviews.DataTransfer.Request;
 using GoArchUI.Core.App.ComponentPreviews.DataTransfer.Response;
 using GoArchUI.Core.Domain.ComponentPreviews.Command;
@@ -16,6 +17,8 @@ public class ComponentPreviewProfile : IRegister
 
         config.NewConfig<ReorderComponentPreviewsRequest, ReorderComponentPreviewsCommand>();
 
-        config.NewConfig<ComponentPreview, ComponentPreviewResponse>();
+        config.NewConfig<ComponentPreview, ComponentPreviewResponse>()
+            .Map(dest => dest.MediaUrl, src => MediaLinks.Current.UrlFor(src.StorageObjectId))
+            .Map(dest => dest.ContentType, src => MediaLinks.Current.ContentTypeOf(src.StorageObjectId));
     }
 }

@@ -50,6 +50,61 @@ public class StorageObjectServiceTests
         Assert.Equal($"previews/2026/10/{storageObject.Id}.png", storageObject.ObjectKey);
     }
 
+    private static CreateStorageObjectCommand Upload(string contentType, string extension, long sizeBytes, string purpose = "previews") => new()
+    {
+        Bucket = "goarch-media",
+        Purpose = purpose,
+        Extension = extension,
+        ContentType = contentType,
+        SizeBytes = sizeBytes,
+        UploadedBy = UploaderId,
+    };
+
+    [Theory]
+    [InlineData("image/jpeg", ".jpg")]
+    [InlineData("image/jpeg", ".jpeg")]
+    [InlineData("video/webm", ".webm")]
+    public async Task Create_WithExtensionOfTheContentType_Inserts(string contentType, string extension)
+    {
+        StorageObject storageObject = await _service.Create(Upload(contentType, extension, 10), Now, Ct);
+
+        await _repository.Received(1).InsertAsync(storageObject, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("image/png", ".jpg")]
+    [InlineData("video/mp4", ".png")]
+    [InlineData("image/webp", ".exe")]
+    public async Task Create_WithExtensionOfAnotherType_ThrowsBusinessRule(string contentType, string extension)
+    {
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Create(Upload(contentType, extension, 10), Now, Ct));
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<StorageObject>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Create_ForAnUnknownPurpose_ThrowsBusinessRule()
+    {
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Create(Upload("image/png", ".png", 10, purpose: "avatars"), Now, Ct));
+    }
+
+    [Fact]
+    public async Task Create_ImageOverTheLimit_ThrowsBusinessRule()
+    {
+        await _service.Create(Upload("image/png", ".png", StorageObjectService.MaxImageBytes), Now, Ct);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _service.Create(Upload("image/png", ".png", StorageObjectService.MaxImageBytes + 1), Now, Ct));
+    }
+
+    [Fact]
+    public async Task Create_VideoOverTheImageLimit_IsAllowedUpToTheVideoLimit()
+    {
+        await _service.Create(Upload("video/mp4", ".mp4", StorageObjectService.MaxVideoBytes), Now, Ct);
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _service.Create(Upload("video/mp4", ".mp4", StorageObjectService.MaxVideoBytes + 1), Now, Ct));
+    }
+
     [Fact]
     public async Task Create_WithContentTypeOutsideTheList_ThrowsArgument()
     {
@@ -70,7 +125,7 @@ public class StorageObjectServiceTests
     {
         StorageObject storageObject = GivenPending();
 
-        await _service.Confirm(storageObject.Id, 1024, new string('A', 64), Now.AddMinutes(1), Ct);
+        await _service.Confirm(storageObject.Id, 1024, "image/webp", new string('A', 64), Now.AddMinutes(1), Ct);
 
         Assert.Equal(StorageObjectStatusEnum.Ready, storageObject.Status);
         Assert.True(storageObject.IsReady);
@@ -83,9 +138,30 @@ public class StorageObjectServiceTests
     {
         StorageObject storageObject = GivenPending();
 
-        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Confirm(storageObject.Id, 1025, null, Now, Ct));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Confirm(storageObject.Id, 1025, "image/webp", null, Now, Ct));
         Assert.Equal(StorageObjectStatusEnum.Pending, storageObject.Status);
         Assert.Null(storageObject.ConfirmedAt);
+    }
+
+    [Theory]
+    [InlineData("image/png")]
+    [InlineData(null)]
+    public async Task Confirm_WithDifferentContentType_ThrowsBusinessRule(string? contentType)
+    {
+        StorageObject storageObject = GivenPending();
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Confirm(storageObject.Id, 1024, contentType, null, Now, Ct));
+        Assert.Equal(StorageObjectStatusEnum.Pending, storageObject.Status);
+    }
+
+    [Fact]
+    public async Task Confirm_ComparesContentTypeIgnoringCase()
+    {
+        StorageObject storageObject = GivenPending();
+
+        await _service.Confirm(storageObject.Id, 1024, "Image/WebP", null, Now, Ct);
+
+        Assert.True(storageObject.IsReady);
     }
 
     [Fact]
@@ -93,7 +169,7 @@ public class StorageObjectServiceTests
     {
         StorageObject storageObject = GivenPending();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => _service.Confirm(storageObject.Id, 1024, "not-a-sha256", Now, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.Confirm(storageObject.Id, 1024, "image/webp", "not-a-sha256", Now, Ct));
         Assert.Equal(StorageObjectStatusEnum.Pending, storageObject.Status);
     }
 
@@ -101,9 +177,9 @@ public class StorageObjectServiceTests
     public async Task Confirm_IsIdempotent()
     {
         StorageObject storageObject = GivenPending();
-        await _service.Confirm(storageObject.Id, 1024, null, Now, Ct);
+        await _service.Confirm(storageObject.Id, 1024, "image/webp", null, Now, Ct);
 
-        await _service.Confirm(storageObject.Id, 9999, "ignored", Now.AddHours(1), Ct);
+        await _service.Confirm(storageObject.Id, 9999, "video/mp4", "ignored", Now.AddHours(1), Ct);
 
         Assert.Equal(StorageObjectStatusEnum.Ready, storageObject.Status);
         Assert.Equal(Now, storageObject.ConfirmedAt);
@@ -113,6 +189,22 @@ public class StorageObjectServiceTests
     [Fact]
     public async Task Confirm_Unknown_ThrowsNotFound()
     {
-        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.Confirm(Guid.CreateVersion7(), 1, null, Now, Ct));
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.Confirm(Guid.CreateVersion7(), 1, "image/webp", null, Now, Ct));
+    }
+
+    [Fact]
+    public async Task Delete_RemovesTheRow()
+    {
+        StorageObject storageObject = GivenPending();
+
+        await _service.Delete(storageObject.Id, Ct);
+
+        await _repository.Received(1).DeleteAsync(storageObject, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Delete_Unknown_ThrowsNotFound()
+    {
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.Delete(Guid.CreateVersion7(), Ct));
     }
 }

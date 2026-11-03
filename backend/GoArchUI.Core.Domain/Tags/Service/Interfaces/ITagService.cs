@@ -14,6 +14,9 @@ public interface ITagService
     /// <summary>Changes the name and regenerates the slug, under the same uniqueness rules as <see cref="Create"/>.</summary>
     Task<Tag> Rename(Guid id, RenameTagCommand command, CancellationToken cancellationToken);
 
+    /// <summary>The database removes the tag from every component (ON DELETE CASCADE on component_tags).</summary>
+    Task Delete(Guid id, CancellationToken cancellationToken);
+
     /// <summary>The tags with these ids. Unknown ids are a business rule violation (422), listed in the message.</summary>
     Task<IReadOnlyList<Tag>> ValidateByIds(IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
 }
