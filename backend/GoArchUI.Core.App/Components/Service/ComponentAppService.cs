@@ -119,10 +119,10 @@ public class ComponentAppService(
         return mapper.Map<PaginatedResponse<ModerationQueueItemResponse>>(result);
     }
 
-    public async Task<ComponentDetailsResponse> GetPublishedBySlugAsync(string slug, CancellationToken cancellationToken)
+    public async Task<ComponentDetailsResponse> GetPublishedBySlugAsync(string username, string slug, CancellationToken cancellationToken)
     {
-        ComponentDetails details = await componentRepository.GetPublishedBySlugAsync(slug, cancellationToken)
-                                   ?? throw new EntityNotFoundException(nameof(Component), slug);
+        ComponentDetails details = await componentRepository.GetPublishedBySlugAsync(username, slug, cancellationToken)
+                                   ?? throw new EntityNotFoundException(nameof(Component), $"{username}/{slug}");
 
         return mapper.Map<ComponentDetailsResponse>(details);
     }

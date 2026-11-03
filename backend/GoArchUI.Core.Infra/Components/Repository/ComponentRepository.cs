@@ -7,6 +7,7 @@ using GoArchUI.Core.Domain.Components.Enums;
 using GoArchUI.Core.Domain.Components.Repository;
 using GoArchUI.Core.Domain.Components.Repository.Filters;
 using GoArchUI.Core.Domain.Components.Repository.Projections;
+using GoArchUI.Core.Domain.Users.Entity;
 using GoArchUI.Core.Domain.Users.Enums;
 
 namespace GoArchUI.Core.Infra.Components.Repository;
@@ -31,10 +32,10 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
             .AsSplitQuery()
             .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
 
-    public async Task<bool> SlugExistsAsync(string slug, CancellationToken cancellationToken = default)
+    public async Task<bool> SlugExistsAsync(Guid authorId, string slug, CancellationToken cancellationToken = default)
     {
         string normalized = Component.NormalizeSlug(slug);
-        return await _context.Components.AnyAsync(c => c.Slug == normalized, cancellationToken);
+        return await _context.Components.AnyAsync(c => c.AuthorId == authorId && c.Slug == normalized, cancellationToken);
     }
 
     public async Task<PaginatedResult<ComponentSummary>> ListPublishedAsync(ListComponentsFilter filter, int page, int pageSize, CancellationToken cancellationToken = default)
@@ -78,14 +79,16 @@ public class ComponentRepository(GoArchUIDbContext context) : GenericRepository<
             rows => rows.OrderBy(r => r.SubmittedAt).ThenBy(r => r.Id),
             page, pageSize, cancellationToken);
 
-    public async Task<ComponentDetails?> GetPublishedBySlugAsync(string slug, CancellationToken cancellationToken = default)
+    public async Task<ComponentDetails?> GetPublishedBySlugAsync(string username, string slug, CancellationToken cancellationToken = default)
     {
-        string normalized = Component.NormalizeSlug(slug);
+        string normalizedSlug = Component.NormalizeSlug(slug);
+        // Usernames are stored normalized (lowercase), so this ignores case and still uses their unique index.
+        string normalizedUsername = User.NormalizeUsername(username);
 
         var component = await (
                 from c in PubliclyVisible(_context.Components)
-                where c.Slug == normalized
                 join u in _context.Users on c.AuthorId equals u.Id
+                where u.Username == normalizedUsername && c.Slug == normalizedSlug
                 select new
                 {
                     c.Id, c.Slug, c.Title, c.Description, c.License, c.UpdatedAt, c.PublishedAt,

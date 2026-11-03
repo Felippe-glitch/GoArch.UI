@@ -9,7 +9,10 @@ using GoArchUI.Core.Domain.Technologies.Interfaces.Service;
 
 namespace GoArchUI.Core.Domain.ComponentVariants.Service;
 
-/// <summary>Variants change only while their component is editable, and every change touches the component.</summary>
+/// <summary>
+/// Variants change only through <c>IComponentService.BeginEdit</c> (a published component goes back to
+/// draft), and every change touches the component.
+/// </summary>
 public class ComponentVariantService(IComponentService componentService, ITechnologyService technologyService) : IComponentVariantService
 {
     public ComponentVariant Validate(Component component, Guid variantId)
@@ -18,7 +21,7 @@ public class ComponentVariantService(IComponentService componentService, ITechno
 
     public async Task<ComponentVariant> Add(Guid componentId, AddComponentVariantCommand command, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         Technology technology = await technologyService.ValidateBySlug(command.TechnologySlug, cancellationToken);
 
         if (!technology.IsActive)
@@ -35,7 +38,7 @@ public class ComponentVariantService(IComponentService componentService, ITechno
 
     public async Task<ComponentVariant> Edit(Guid componentId, Guid variantId, EditComponentVariantCommand command, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = Validate(component, variantId);
 
         variant.SetFrameworkVersion(command.FrameworkVersion);
@@ -48,7 +51,7 @@ public class ComponentVariantService(IComponentService componentService, ITechno
 
     public async Task Remove(Guid componentId, Guid variantId, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
 
         component.RemoveVariant(Validate(component, variantId));
         component.Touch(utcNow);

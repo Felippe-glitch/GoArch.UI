@@ -19,15 +19,36 @@ public class TagServiceTests
 
     public TagServiceTests()
     {
+        _repository.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(_stored.SingleOrDefault(t => t.Id == call.ArgAt<Guid>(0))!));
         _repository.GetBySlugsAsync(Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 List<string> slugs = call.ArgAt<IEnumerable<string>>(0).ToList();
                 return Task.FromResult<IReadOnlyList<Tag>>(_stored.Where(t => slugs.Contains(t.Slug)).ToList());
             });
+        _repository.GetByIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                List<Guid> ids = call.ArgAt<IEnumerable<Guid>>(0).ToList();
+                return Task.FromResult<IReadOnlyList<Tag>>(_stored.Where(t => ids.Contains(t.Id)).ToList());
+            });
+        // Same comparison as the database: lower(name), ignoring the tag being renamed.
+        _repository.NameExistsAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(_stored.Any(t =>
+                string.Equals(t.Name, call.ArgAt<string>(0)?.Trim(), StringComparison.OrdinalIgnoreCase) && t.Id != call.ArgAt<Guid?>(1))));
 
         _service = new TagService(_repository);
     }
+
+    private Tag Given(string name)
+    {
+        Tag tag = new(name, Now);
+        _stored.Add(tag);
+        return tag;
+    }
+
+    // ---- Create ----------------------------------------------------------
 
     [Fact]
     public async Task Create_InsertsTheTag()
@@ -45,10 +66,28 @@ public class TagServiceTests
     [InlineData("Botão")]
     public async Task Create_WithNameOfTheSameSlug_ThrowsBusinessRule(string name)
     {
-        _stored.Add(new Tag("botao", Now));
+        Given("botao");
 
         await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Create(new CreateTagCommand { Name = name }, Now, Ct));
         await _repository.DidNotReceive().InsertAsync(Arg.Any<Tag>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Create_WhenNameExistsIgnoringCase_ThrowsBusinessRule()
+    {
+        // Slug lookup misses on purpose: the name check alone must refuse it.
+        _repository.NameExistsAsync("GLOW", null, Arg.Any<CancellationToken>()).Returns(Task.FromResult(true));
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Create(new CreateTagCommand { Name = "GLOW" }, Now, Ct));
+        await _repository.DidNotReceive().InsertAsync(Arg.Any<Tag>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Create_ChecksTheNameWithoutExcludingAnyTag()
+    {
+        await _service.Create(new CreateTagCommand { Name = "Glow" }, Now, Ct);
+
+        await _repository.Received(1).NameExistsAsync("Glow", null, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -57,35 +96,105 @@ public class TagServiceTests
         await Assert.ThrowsAsync<ArgumentException>(() => _service.Create(new CreateTagCommand { Name = "!!!" }, Now, Ct));
     }
 
-    [Fact]
-    public async Task ValidateBySlugs_ReturnsTheTagsNormalizingSlugs()
-    {
-        Tag glow = new("Glow", Now);
-        Tag card = new("Card", Now);
-        _stored.AddRange([glow, card]);
+    // ---- Rename ----------------------------------------------------------
 
-        IReadOnlyList<Tag> tags = await _service.ValidateBySlugs([" GLOW ", "card", "card", ""], Ct);
+    [Fact]
+    public async Task Rename_ChangesTheNameAndRegeneratesTheSlug()
+    {
+        Tag tag = Given("Botao");
+
+        Tag renamed = await _service.Rename(tag.Id, new RenameTagCommand { Name = "  Card de Perfil  " }, Ct);
+
+        Assert.Same(tag, renamed);
+        Assert.Equal("Card de Perfil", tag.Name);
+        Assert.Equal("card-de-perfil", tag.Slug);
+    }
+
+    [Fact]
+    public async Task Rename_ToTheSameNameWithOtherCase_IsAllowed()
+    {
+        Tag tag = Given("botão");
+
+        await _service.Rename(tag.Id, new RenameTagCommand { Name = "Botão" }, Ct);
+
+        Assert.Equal("Botão", tag.Name);
+        Assert.Equal("botao", tag.Slug);
+        await _repository.Received(1).NameExistsAsync("Botão", tag.Id, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Rename_ToAnotherTagsName_ThrowsBusinessRule()
+    {
+        Given("Glow");
+        Tag tag = Given("Card");
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Rename(tag.Id, new RenameTagCommand { Name = "GLOW" }, Ct));
+    }
+
+    [Fact]
+    public async Task Rename_ToAnotherTagsSlug_ThrowsBusinessRule()
+    {
+        Given("Botão");
+        Tag tag = Given("Card");
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => _service.Rename(tag.Id, new RenameTagCommand { Name = "botao!" }, Ct));
+    }
+
+    [Fact]
+    public async Task Rename_Unknown_ThrowsNotFound()
+    {
+        await Assert.ThrowsAsync<EntityNotFoundException>(() =>
+            _service.Rename(Guid.CreateVersion7(), new RenameTagCommand { Name = "Glow" }, Ct));
+    }
+
+    [Fact]
+    public async Task Rename_WithInvalidName_ThrowsArgument()
+    {
+        Tag tag = Given("Glow");
+
+        await Assert.ThrowsAsync<ArgumentException>(() => _service.Rename(tag.Id, new RenameTagCommand { Name = "!!!" }, Ct));
+        Assert.Equal("Glow", tag.Name);
+    }
+
+    // ---- Validate / ValidateByIds ----------------------------------------
+
+    [Fact]
+    public async Task Validate_Unknown_ThrowsNotFound()
+    {
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => _service.Validate(Guid.CreateVersion7(), Ct));
+    }
+
+    [Fact]
+    public async Task ValidateByIds_ReturnsTheTagsIgnoringRepeatsAndEmptyIds()
+    {
+        Tag glow = Given("Glow");
+        Tag card = Given("Card");
+
+        IReadOnlyList<Tag> tags = await _service.ValidateByIds([glow.Id, card.Id, card.Id, Guid.Empty], Ct);
 
         Assert.Equal(new HashSet<Guid> { glow.Id, card.Id }, tags.Select(t => t.Id).ToHashSet());
     }
 
     [Fact]
-    public async Task ValidateBySlugs_WithUnknownSlugs_ThrowsNotFoundNamingThem()
+    public async Task ValidateByIds_WithUnknownIds_ThrowsBusinessRuleNamingThem()
     {
-        _stored.Add(new Tag("Glow", Now));
+        Tag glow = Given("Glow");
+        Guid typo = Guid.CreateVersion7();
+        Guid other = Guid.CreateVersion7();
 
-        EntityNotFoundException ex = await Assert.ThrowsAsync<EntityNotFoundException>(() =>
-            _service.ValidateBySlugs(["glow", "typo", "other"], Ct));
-        Assert.Contains("typo", ex.Message);
-        Assert.Contains("other", ex.Message);
-        Assert.DoesNotContain("glow", ex.Message);
+        BusinessRuleException ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            _service.ValidateByIds([glow.Id, typo, other], Ct));
+        Assert.Contains(typo.ToString(), ex.Message);
+        Assert.Contains(other.ToString(), ex.Message);
+        Assert.DoesNotContain(glow.Id.ToString(), ex.Message);
     }
 
     [Fact]
-    public async Task ValidateBySlugs_WithNothing_ReturnsEmptyWithoutQuerying()
+    public async Task ValidateByIds_WithNothing_ReturnsEmptyWithoutQuerying()
     {
-        Assert.Empty(await _service.ValidateBySlugs([], Ct));
-        Assert.Empty(await _service.ValidateBySlugs(null!, Ct));
-        await _repository.DidNotReceive().GetBySlugsAsync(Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>());
+        Assert.Empty(await _service.ValidateByIds([], Ct));
+        Assert.Empty(await _service.ValidateByIds([Guid.Empty], Ct));
+        Assert.Empty(await _service.ValidateByIds(null!, Ct));
+        await _repository.DidNotReceive().GetByIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>());
     }
 }

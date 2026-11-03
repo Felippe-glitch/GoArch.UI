@@ -30,6 +30,6 @@ public interface IComponentAppService
     /// <summary>The moderation queue, oldest submission first, with each author's account status.</summary>
     Task<PaginatedResponse<ModerationQueueItemResponse>> ListPendingReviewAsync(PaginatedRequest<ModerationQueueItemResponse> request, CancellationToken cancellationToken);
 
-    /// <summary>The public page of a published component, files included.</summary>
-    Task<ComponentDetailsResponse> GetPublishedBySlugAsync(string slug, CancellationToken cancellationToken);
+    /// <summary>The public page <c>/u/{username}/{slug}</c> of a published component, files included; the username ignores case.</summary>
+    Task<ComponentDetailsResponse> GetPublishedBySlugAsync(string username, string slug, CancellationToken cancellationToken);
 }

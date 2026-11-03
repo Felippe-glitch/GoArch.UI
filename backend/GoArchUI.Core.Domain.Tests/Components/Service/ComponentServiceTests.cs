@@ -1,10 +1,16 @@
 using GoArchUI.Core.CrossCutting.Exceptions;
+using GoArchUI.Core.Domain.Common.Events;
 using GoArchUI.Core.Domain.ComponentFiles.Command;
+using GoArchUI.Core.Domain.ComponentPreviews.Command;
+using GoArchUI.Core.Domain.ComponentPreviews.Entity;
+using GoArchUI.Core.Domain.ComponentPreviews.Enums;
 using GoArchUI.Core.Domain.Components.Command;
 using GoArchUI.Core.Domain.Components.Entity;
 using GoArchUI.Core.Domain.Components.Enums;
+using GoArchUI.Core.Domain.Components.Events;
 using GoArchUI.Core.Domain.Components.Service;
 using GoArchUI.Core.Domain.ComponentTags.Entity;
+using GoArchUI.Core.Domain.ComponentVariants.Command;
 using GoArchUI.Core.Domain.ComponentVariants.Entity;
 using GoArchUI.Core.Domain.Tags.Entity;
 using NSubstitute;
@@ -20,16 +26,16 @@ public class ComponentServiceTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static CreateComponentCommand ValidCreation(string slug = "botao-glow") => new()
+    private static CreateComponentCommand ValidCreation(string slug = "botao-glow", Guid? authorId = null) => new()
     {
-        AuthorId = CatalogFixture.AuthorId,
+        AuthorId = authorId ?? CatalogFixture.AuthorId,
         Slug = slug,
         Title = "Botão Glow",
         Description = "Um botão com brilho.",
         License = "mit",
     };
 
-    // ---- Validate --------------------------------------------------------
+    // ---- Validate / BeginEdit --------------------------------------------
 
     [Fact]
     public async Task Validate_Unknown_ThrowsNotFound()
@@ -38,19 +44,77 @@ public class ComponentServiceTests
     }
 
     [Fact]
-    public async Task ValidateEditable_WhilePendingReview_ThrowsBusinessRule()
+    public async Task BeginEdit_WhilePendingReview_ThrowsBusinessRule()
     {
         Component component = await _catalog.GivenPendingReview();
 
-        await Assert.ThrowsAsync<BusinessRuleException>(() => Service.ValidateEditable(component.Id, Ct));
+        await Assert.ThrowsAsync<BusinessRuleException>(() => Service.BeginEdit(component.Id, Ct));
+        Assert.Equal(ComponentStatusEnum.PendingReview, component.Status);
     }
 
     [Fact]
-    public async Task ValidateEditable_WhileRejected_ReturnsTheComponent()
+    public async Task BeginEdit_WhileRejected_KeepsTheStatus()
     {
         Component component = await _catalog.GivenRejected();
 
-        Assert.Same(component, await Service.ValidateEditable(component.Id, Ct));
+        Assert.Same(component, await Service.BeginEdit(component.Id, Ct));
+        Assert.Equal(ComponentStatusEnum.Rejected, component.Status);
+    }
+
+    [Fact]
+    public async Task BeginEdit_WhilePublished_MovesToDraftKeepingPublishedAt()
+    {
+        Component component = await _catalog.GivenPublished();
+
+        Assert.Same(component, await Service.BeginEdit(component.Id, Ct));
+        Assert.Equal(ComponentStatusEnum.Draft, component.Status);
+        Assert.Equal(Now, component.PublishedAt);
+    }
+
+    [Fact]
+    public async Task BeginEdit_Unknown_ThrowsNotFound()
+    {
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => Service.BeginEdit(Guid.CreateVersion7(), Ct));
+    }
+
+    // ---- Published components go back to draft on any kind of edit -------
+
+    public static TheoryData<string> EditKinds =>
+    [
+        "edit", "tags", "variant-add", "variant-edit", "variant-remove",
+        "file-upsert", "file-remove", "preview-add", "preview-remove", "preview-reorder",
+    ];
+
+    [Theory]
+    [MemberData(nameof(EditKinds))]
+    public async Task AnyEdit_OfAPublishedComponent_MovesItToDraftAndKeepsPublishedAt(string kind)
+    {
+        (Component component, ComponentVariant variant, ComponentPreview preview) = await GivenPublishedWithPreview();
+        DateTime later = Now.AddDays(1);
+
+        await ApplyEdit(kind, component, variant, preview, later);
+
+        Assert.Equal(ComponentStatusEnum.Draft, component.Status);
+        Assert.Equal(Now, component.PublishedAt);
+        Assert.Equal(later, component.UpdatedAt);
+    }
+
+    [Fact]
+    public async Task Edit_OfAPublishedComponent_ThenResubmitAndReapprove_KeepsTheOriginalPublishedAt()
+    {
+        Component component = await _catalog.GivenPublished();
+        DateTime edited = Now.AddDays(1);
+        DateTime resubmitted = Now.AddDays(2);
+        DateTime reapproved = Now.AddDays(3);
+
+        await Service.Edit(component.Id, new EditComponentCommand { Title = "Botão Glow 2", License = "MIT" }, edited, Ct);
+        await Service.SubmitForReview(component.Id, resubmitted, Ct);
+        await Service.Approve(component.Id, CatalogFixture.ModeratorId, reapproved, Ct);
+
+        Assert.Equal(ComponentStatusEnum.Published, component.Status);
+        Assert.Equal(Now, component.PublishedAt);
+        Assert.Equal(resubmitted, component.SubmittedAt);
+        Assert.Equal(reapproved, component.UpdatedAt);
     }
 
     // ---- Create ----------------------------------------------------------
@@ -69,12 +133,33 @@ public class ComponentServiceTests
     }
 
     [Fact]
-    public async Task Create_WithTakenSlug_ThrowsBusinessRule()
+    public async Task Create_ChecksTheSlugAmongTheAuthorsComponents()
+    {
+        await Service.Create(ValidCreation("botao-glow"), Now, Ct);
+
+        await _catalog.ComponentRepository.Received(1)
+            .SlugExistsAsync(CatalogFixture.AuthorId, "botao-glow", Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Create_WithSlugTakenBySameAuthor_ThrowsBusinessRule()
     {
         _catalog.GivenDraft("botao-glow");
 
         await Assert.ThrowsAsync<BusinessRuleException>(() => Service.Create(ValidCreation("BOTAO-GLOW"), Now, Ct));
         Assert.Single(_catalog.StoredComponents);
+    }
+
+    [Fact]
+    public async Task Create_WithSlugTakenByAnotherAuthor_IsAccepted()
+    {
+        Guid otherAuthor = Guid.CreateVersion7();
+        _catalog.GivenDraft("botao-glow", authorId: otherAuthor);
+
+        Component component = await Service.Create(ValidCreation("botao-glow"), Now, Ct);
+
+        Assert.Equal(2, _catalog.StoredComponents.Count(c => c.Slug == "botao-glow"));
+        Assert.Equal(CatalogFixture.AuthorId, component.AuthorId);
     }
 
     [Fact]
@@ -101,22 +186,24 @@ public class ComponentServiceTests
         Assert.Equal("Novo", component.Description);
         Assert.Equal("Apache-2.0", component.License);
         Assert.Equal(later, component.UpdatedAt);
+        Assert.Equal(ComponentStatusEnum.Draft, component.Status);
     }
 
     [Fact]
-    public async Task Edit_WhileRejected_IsAllowed()
+    public async Task Edit_WhileRejected_IsAllowedAndStaysRejected()
     {
         Component component = await _catalog.GivenRejected();
 
         await Service.Edit(component.Id, new EditComponentCommand { Title = "Outro título", License = "MIT" }, Now, Ct);
 
         Assert.Equal("Outro título", component.Title);
+        Assert.Equal(ComponentStatusEnum.Rejected, component.Status);
     }
 
     [Fact]
-    public async Task Edit_WhilePublished_ThrowsBusinessRule()
+    public async Task Edit_WhilePendingReview_ThrowsBusinessRule()
     {
-        Component component = await _catalog.GivenPublished();
+        Component component = await _catalog.GivenPendingReview();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             Service.Edit(component.Id, new EditComponentCommand { Title = "Outro título", License = "MIT" }, Now, Ct));
@@ -126,16 +213,17 @@ public class ComponentServiceTests
     // ---- SetTags ---------------------------------------------------------
 
     [Fact]
-    public async Task SetTags_LinksTheTagsBySlug()
+    public async Task SetTags_LinksTheTagsById()
     {
         Component component = _catalog.GivenDraft();
         Tag button = _catalog.GivenTag("Botão");
         Tag glow = _catalog.GivenTag("Glow");
         DateTime later = Now.AddMinutes(1);
 
-        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = [" BOTAO ", "glow", "glow", ""] }, later, Ct);
+        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [button.Id, glow.Id, glow.Id, Guid.Empty] }, later, Ct);
 
         Assert.Equal(new HashSet<Guid> { button.Id, glow.Id }, component.Tags.Select(t => t.TagId).ToHashSet());
+        Assert.Equal(2, component.Tags.Count);
         Assert.All(component.Tags, t => Assert.Equal(component.Id, t.ComponentId));
         Assert.Equal(later, component.UpdatedAt);
     }
@@ -147,10 +235,10 @@ public class ComponentServiceTests
         Tag kept = _catalog.GivenTag("Kept");
         Tag removed = _catalog.GivenTag("Removed");
         Tag added = _catalog.GivenTag("Added");
-        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = ["kept", "removed"] }, Now, Ct);
+        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [kept.Id, removed.Id] }, Now, Ct);
         ComponentTag keptLink = component.Tags.Single(t => t.TagId == kept.Id);
 
-        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = ["kept", "added"] }, Now, Ct);
+        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [kept.Id, added.Id] }, Now, Ct);
 
         Assert.Equal(new HashSet<Guid> { kept.Id, added.Id }, component.Tags.Select(t => t.TagId).ToHashSet());
         Assert.DoesNotContain(component.Tags, t => t.TagId == removed.Id);
@@ -161,10 +249,10 @@ public class ComponentServiceTests
     public async Task SetTags_WithEmptyList_ClearsTags()
     {
         Component component = _catalog.GivenDraft();
-        _catalog.GivenTag("Glow");
-        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = ["glow"] }, Now, Ct);
+        Tag glow = _catalog.GivenTag("Glow");
+        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [glow.Id] }, Now, Ct);
 
-        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = [] }, Now, Ct);
+        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [] }, Now, Ct);
 
         Assert.Empty(component.Tags);
     }
@@ -173,9 +261,9 @@ public class ComponentServiceTests
     public async Task SetTags_AcceptsUpToMaximum()
     {
         Component component = _catalog.GivenDraft();
-        List<string> slugs = Enumerable.Range(0, ComponentService.MaxTags).Select(i => _catalog.GivenTag($"Tag {i}").Slug).ToList();
+        List<Guid> ids = Enumerable.Range(0, ComponentService.MaxTags).Select(i => _catalog.GivenTag($"Tag {i}").Id).ToList();
 
-        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = slugs }, Now, Ct);
+        await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = ids }, Now, Ct);
 
         Assert.Equal(ComponentService.MaxTags, component.Tags.Count);
     }
@@ -184,22 +272,23 @@ public class ComponentServiceTests
     public async Task SetTags_OverMaximum_ThrowsBusinessRule()
     {
         Component component = _catalog.GivenDraft();
-        List<string> slugs = Enumerable.Range(0, ComponentService.MaxTags + 1).Select(i => _catalog.GivenTag($"Tag {i}").Slug).ToList();
+        List<Guid> ids = Enumerable.Range(0, ComponentService.MaxTags + 1).Select(i => _catalog.GivenTag($"Tag {i}").Id).ToList();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = slugs }, Now, Ct));
+            Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = ids }, Now, Ct));
         Assert.Empty(component.Tags);
     }
 
     [Fact]
-    public async Task SetTags_WithUnknownSlug_ThrowsNotFoundNamingIt()
+    public async Task SetTags_WithUnknownId_ThrowsBusinessRuleNamingIt()
     {
         Component component = _catalog.GivenDraft();
-        _catalog.GivenTag("Glow");
+        Tag glow = _catalog.GivenTag("Glow");
+        Guid unknown = Guid.CreateVersion7();
 
-        EntityNotFoundException ex = await Assert.ThrowsAsync<EntityNotFoundException>(() =>
-            Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = ["glow", "typo"] }, Now, Ct));
-        Assert.Contains("typo", ex.Message);
+        BusinessRuleException ex = await Assert.ThrowsAsync<BusinessRuleException>(() =>
+            Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [glow.Id, unknown] }, Now, Ct));
+        Assert.Contains(unknown.ToString(), ex.Message);
         Assert.Empty(component.Tags);
     }
 
@@ -209,7 +298,7 @@ public class ComponentServiceTests
         Component component = await _catalog.GivenPendingReview();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
-            Service.SetTags(component.Id, new SetComponentTagsCommand { TagSlugs = [] }, Now, Ct));
+            Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [] }, Now, Ct));
     }
 
     // ---- SubmitForReview -------------------------------------------------
@@ -267,6 +356,29 @@ public class ComponentServiceTests
         Component component = await _catalog.GivenPendingReview();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() => Service.SubmitForReview(component.Id, Now, Ct));
+    }
+
+    [Fact]
+    public async Task SubmitForReview_WhilePublishedAndUnchanged_ThrowsBusinessRule()
+    {
+        Component component = await _catalog.GivenPublished();
+
+        await Assert.ThrowsAsync<BusinessRuleException>(() => Service.SubmitForReview(component.Id, Now.AddDays(1), Ct));
+        Assert.Equal(ComponentStatusEnum.Published, component.Status);
+        Assert.Equal(Now, component.SubmittedAt);
+    }
+
+    [Fact]
+    public async Task SubmitForReview_AfterEditingAPublishedComponent_GoesToPendingReview()
+    {
+        Component component = await _catalog.GivenPublished();
+        await Service.Edit(component.Id, new EditComponentCommand { Title = "Botão Glow 2", License = "MIT" }, Now.AddDays(1), Ct);
+
+        await Service.SubmitForReview(component.Id, Now.AddDays(2), Ct);
+
+        Assert.Equal(ComponentStatusEnum.PendingReview, component.Status);
+        Assert.Equal(Now.AddDays(2), component.SubmittedAt);
+        Assert.Equal(Now, component.PublishedAt);
     }
 
     // ---- Approve ---------------------------------------------------------
@@ -367,5 +479,110 @@ public class ComponentServiceTests
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             Service.Reject(component.Id, new RejectComponentCommand { Note = "Motivo qualquer" }, Now, Ct));
         Assert.Equal(ComponentStatusEnum.Published, component.Status);
+    }
+
+    // ---- Delete ----------------------------------------------------------
+
+    [Fact]
+    public async Task Delete_RemovesTheAggregateAndRecordsComponentDeleted()
+    {
+        Component component = await _catalog.GivenSubmittable();
+        DateTime later = Now.AddDays(1);
+
+        await Service.Delete(component.Id, later, Ct);
+
+        await _catalog.ComponentRepository.Received(1).DeleteAsync(component, Arg.Any<CancellationToken>());
+        Assert.Empty(_catalog.StoredComponents);
+        IDomainEvent recorded = Assert.Single(_catalog.Events);
+        ComponentDeleted deleted = Assert.IsType<ComponentDeleted>(recorded);
+        Assert.Equal(component.Id, deleted.ComponentId);
+        Assert.Equal(component.AuthorId, deleted.AuthorId);
+        Assert.Equal(later, deleted.DeletedAt);
+        Assert.Equal("ComponentDeleted", recorded.EventType);
+        Assert.Equal(component.Id, recorded.AggregateId);
+        Assert.Equal(later, recorded.OccurredAt);
+    }
+
+    public static TheoryData<string> AnyStatus => ["draft", "pending", "published", "rejected"];
+
+    [Theory]
+    [MemberData(nameof(AnyStatus))]
+    public async Task Delete_WorksInAnyStatus(string status)
+    {
+        Component component = status switch
+        {
+            "draft" => _catalog.GivenDraft(),
+            "pending" => await _catalog.GivenPendingReview(),
+            "published" => await _catalog.GivenPublished(),
+            _ => await _catalog.GivenRejected(),
+        };
+
+        await Service.Delete(component.Id, Now, Ct);
+
+        Assert.Empty(_catalog.StoredComponents);
+        Assert.Single(_catalog.Events);
+    }
+
+    [Fact]
+    public async Task Delete_Unknown_ThrowsNotFoundAndRecordsNothing()
+    {
+        await Assert.ThrowsAsync<EntityNotFoundException>(() => Service.Delete(Guid.CreateVersion7(), Now, Ct));
+
+        await _catalog.ComponentRepository.DidNotReceive().DeleteAsync(Arg.Any<Component>(), Arg.Any<CancellationToken>());
+        Assert.Empty(_catalog.Events);
+    }
+
+    // ---- helpers ---------------------------------------------------------
+
+    /// <summary>A published component whose variant has its entry file and one image preview.</summary>
+    private async Task<(Component, ComponentVariant, ComponentPreview)> GivenPublishedWithPreview()
+    {
+        Component component = await _catalog.GivenSubmittable();
+        ComponentVariant variant = component.Variants.Single();
+        ComponentPreview preview = await _catalog.Previews.AddMedia(component.Id, variant.Id,
+            new AddMediaPreviewCommand { Kind = PreviewKindEnum.Image, StorageObjectId = _catalog.GivenStorageObject().Id }, Now, Ct);
+        await Service.SubmitForReview(component.Id, Now, Ct);
+        await Service.Approve(component.Id, CatalogFixture.ModeratorId, Now, Ct);
+        return (component, variant, preview);
+    }
+
+    private async Task ApplyEdit(string kind, Component component, ComponentVariant variant, ComponentPreview preview, DateTime utcNow)
+    {
+        switch (kind)
+        {
+            case "edit":
+                await Service.Edit(component.Id, new EditComponentCommand { Title = "Botão Glow 2", License = "MIT" }, utcNow, Ct);
+                break;
+            case "tags":
+                await Service.SetTags(component.Id, new SetComponentTagsCommand { TagIds = [_catalog.GivenTag("Glow").Id] }, utcNow, Ct);
+                break;
+            case "variant-add":
+                _catalog.GivenTechnology("react", "React", isActive: true, ".tsx");
+                await _catalog.Variants.Add(component.Id, new AddComponentVariantCommand { TechnologySlug = "react", FrameworkVersion = "19", EntryPath = "index.tsx" }, utcNow, Ct);
+                break;
+            case "variant-edit":
+                await _catalog.Variants.Edit(component.Id, variant.Id, new EditComponentVariantCommand { FrameworkVersion = "21", EntryPath = CatalogFixture.EntryPath }, utcNow, Ct);
+                break;
+            case "variant-remove":
+                await _catalog.Variants.Remove(component.Id, variant.Id, utcNow, Ct);
+                break;
+            case "file-upsert":
+                await _catalog.Files.Upsert(component.Id, variant.Id, new UpsertComponentFileCommand { Path = "src/extra.ts", Content = "x" }, utcNow, Ct);
+                break;
+            case "file-remove":
+                await _catalog.Files.Remove(component.Id, variant.Id, CatalogFixture.EntryPath, utcNow, Ct);
+                break;
+            case "preview-add":
+                await _catalog.Previews.AddEmbed(component.Id, variant.Id, new AddEmbedPreviewCommand { Url = "https://dartpad.dev/x" }, ["dartpad.dev"], utcNow, Ct);
+                break;
+            case "preview-remove":
+                await _catalog.Previews.Remove(component.Id, variant.Id, preview.Id, utcNow, Ct);
+                break;
+            case "preview-reorder":
+                await _catalog.Previews.Reorder(component.Id, variant.Id, new ReorderComponentPreviewsCommand { OrderedIds = [preview.Id] }, utcNow, Ct);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
     }
 }

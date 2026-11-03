@@ -25,99 +25,6 @@ namespace GoArchUI.Core.Infra.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Components.Entity.Component", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<Guid>("AuthorId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("author_id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<string>("Description")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
-                        .HasColumnName("description");
-
-                    b.Property<string>("License")
-                        .IsRequired()
-                        .HasMaxLength(50)
-                        .HasColumnType("character varying(50)")
-                        .HasColumnName("license");
-
-                    b.Property<DateTime?>("PublishedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("published_at");
-
-                    b.Property<string>("ReviewNote")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("review_note");
-
-                    b.Property<string>("Slug")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
-                        .HasColumnName("slug");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasDefaultValue("DRAFT")
-                        .HasColumnName("status");
-
-                    b.Property<DateTime?>("SubmittedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("submitted_at");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .HasColumnName("title");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("AuthorId");
-
-                    b.HasIndex("PublishedAt")
-                        .IsDescending()
-                        .HasDatabaseName("IX_components_published")
-                        .HasFilter("status = 'PUBLISHED'");
-
-                    b.HasIndex("Slug")
-                        .IsUnique();
-
-                    b.HasIndex("SubmittedAt")
-                        .HasDatabaseName("IX_components_pending")
-                        .HasFilter("status = 'PENDING_REVIEW'");
-
-                    b.ToTable("components", "public", t =>
-                        {
-                            t.HasCheckConstraint("CK_components_published", "status <> 'PUBLISHED' OR published_at IS NOT NULL");
-
-                            t.HasCheckConstraint("CK_components_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
-
-                            t.HasCheckConstraint("CK_components_status", "status IN ('DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'REJECTED')");
-                        });
-                });
-
             modelBuilder.Entity("GoArchUI.Core.Domain.ComponentFiles.Entity.ComponentFile", b =>
                 {
                     b.Property<Guid>("Id")
@@ -269,6 +176,173 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsUnique();
 
                     b.ToTable("component_variants", "public");
+                });
+
+            modelBuilder.Entity("GoArchUI.Core.Domain.Components.Entity.Component", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("description");
+
+                    b.Property<string>("License")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("license");
+
+                    b.Property<DateTime?>("PublishedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("review_note");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("slug");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("DRAFT")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("SubmittedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublishedAt")
+                        .IsDescending()
+                        .HasDatabaseName("IX_components_published")
+                        .HasFilter("status = 'PUBLISHED'");
+
+                    b.HasIndex("SubmittedAt")
+                        .HasDatabaseName("IX_components_pending")
+                        .HasFilter("status = 'PENDING_REVIEW'");
+
+                    b.HasIndex("AuthorId", "Slug")
+                        .IsUnique();
+
+                    b.ToTable("components", "public", t =>
+                        {
+                            t.HasCheckConstraint("CK_components_published", "status <> 'PUBLISHED' OR published_at IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_components_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
+
+                            t.HasCheckConstraint("CK_components_status", "status IN ('DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'REJECTED')");
+                        });
+                });
+
+            modelBuilder.Entity("GoArchUI.Core.Domain.EmailVerificationTokens.Entity.EmailVerificationToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("email_verification_tokens", "public");
+                });
+
+            modelBuilder.Entity("GoArchUI.Core.Domain.PasswordResetTokens.Entity.PasswordResetToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTime>("ExpiresAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("token_hash");
+
+                    b.Property<DateTime?>("UsedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("used_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("password_reset_tokens", "public");
                 });
 
             modelBuilder.Entity("GoArchUI.Core.Domain.StorageObjects.Entity.StorageObject", b =>
@@ -430,82 +504,6 @@ namespace GoArchUI.Core.Infra.Migrations
 
                             t.HasCheckConstraint("CK_technologies_slug", "slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'");
                         });
-                });
-
-            modelBuilder.Entity("GoArchUI.Core.Domain.EmailVerificationTokens.Entity.EmailVerificationToken", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("expires_at");
-
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("token_hash");
-
-                    b.Property<DateTime?>("UsedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("used_at");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TokenHash")
-                        .IsUnique();
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("email_verification_tokens", "public");
-                });
-
-            modelBuilder.Entity("GoArchUI.Core.Domain.PasswordResetTokens.Entity.PasswordResetToken", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("expires_at");
-
-                    b.Property<string>("TokenHash")
-                        .IsRequired()
-                        .HasMaxLength(255)
-                        .HasColumnType("character varying(255)")
-                        .HasColumnName("token_hash");
-
-                    b.Property<DateTime?>("UsedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("used_at");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TokenHash")
-                        .IsUnique();
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("password_reset_tokens", "public");
                 });
 
             modelBuilder.Entity("GoArchUI.Core.Domain.TrustedDevices.Entity.TrustedDevice", b =>
@@ -837,6 +835,54 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("users", "public");
                 });
 
+            modelBuilder.Entity("GoArchUI.Core.Infra.DomainEvents.Entity.OutboxDomainEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AggregateId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("aggregate_id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("event_type");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("processed_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("IX_domain_events_outbox_pending")
+                        .HasFilter("processed_at IS NULL");
+
+                    b.ToTable("domain_events_outbox", "public");
+                });
+
             modelBuilder.Entity("GoArchUI.Core.Infra.Emails.Entity.OutboxEmail", b =>
                 {
                     b.Property<Guid>("Id")
@@ -925,15 +971,6 @@ namespace GoArchUI.Core.Infra.Migrations
                     b.ToTable("data_protection_keys", "public");
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Components.Entity.Component", b =>
-                {
-                    b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
-                        .WithMany()
-                        .HasForeignKey("AuthorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("GoArchUI.Core.Domain.ComponentFiles.Entity.ComponentFile", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.ComponentVariants.Entity.ComponentVariant", null)
@@ -987,11 +1024,11 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.StorageObjects.Entity.StorageObject", b =>
+            modelBuilder.Entity("GoArchUI.Core.Domain.Components.Entity.Component", b =>
                 {
                     b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
                         .WithMany()
-                        .HasForeignKey("UploadedBy")
+                        .HasForeignKey("AuthorId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -1011,6 +1048,15 @@ namespace GoArchUI.Core.Infra.Migrations
                         .WithMany("PasswordResetTokens")
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GoArchUI.Core.Domain.StorageObjects.Entity.StorageObject", b =>
+                {
+                    b.HasOne("GoArchUI.Core.Domain.Users.Entity.User", null)
+                        .WithMany()
+                        .HasForeignKey("UploadedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
@@ -1050,18 +1096,18 @@ namespace GoArchUI.Core.Infra.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("GoArchUI.Core.Domain.Components.Entity.Component", b =>
-                {
-                    b.Navigation("Tags");
-
-                    b.Navigation("Variants");
-                });
-
             modelBuilder.Entity("GoArchUI.Core.Domain.ComponentVariants.Entity.ComponentVariant", b =>
                 {
                     b.Navigation("Files");
 
                     b.Navigation("Previews");
+                });
+
+            modelBuilder.Entity("GoArchUI.Core.Domain.Components.Entity.Component", b =>
+                {
+                    b.Navigation("Tags");
+
+                    b.Navigation("Variants");
                 });
 
             modelBuilder.Entity("GoArchUI.Core.Domain.Users.Entity.User", b =>

@@ -125,7 +125,7 @@ public class ComponentTests
     [Theory]
     [InlineData(ComponentStatusEnum.Draft, true)]
     [InlineData(ComponentStatusEnum.PendingReview, false)]
-    [InlineData(ComponentStatusEnum.Published, false)]
+    [InlineData(ComponentStatusEnum.Published, true)]
     [InlineData(ComponentStatusEnum.Rejected, true)]
     public void SetStatus_DrivesIsEditable(ComponentStatusEnum status, bool editable)
     {

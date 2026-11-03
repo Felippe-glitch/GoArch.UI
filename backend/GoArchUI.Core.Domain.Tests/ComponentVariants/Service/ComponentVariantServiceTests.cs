@@ -116,9 +116,9 @@ public class ComponentVariantServiceTests
     }
 
     [Fact]
-    public async Task Edit_WhilePublished_ThrowsBusinessRule()
+    public async Task Edit_WhilePendingReview_ThrowsBusinessRule()
     {
-        Component component = await _catalog.GivenPublished();
+        Component component = await _catalog.GivenPendingReview();
         Guid variantId = component.Variants.Single().Id;
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>

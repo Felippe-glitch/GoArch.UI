@@ -1,3 +1,4 @@
+using GoArchUI.Core.Domain.Common.Events;
 using GoArchUI.Core.Domain.ComponentFiles.Command;
 using GoArchUI.Core.Domain.ComponentFiles.Service;
 using GoArchUI.Core.Domain.ComponentPreviews.Service;
@@ -38,6 +39,7 @@ internal sealed class CatalogFixture
     public ITechnologyRepository TechnologyRepository { get; } = Substitute.For<ITechnologyRepository>();
     public ITagRepository TagRepository { get; } = Substitute.For<ITagRepository>();
     public IStorageObjectRepository StorageObjectRepository { get; } = Substitute.For<IStorageObjectRepository>();
+    public IDomainEventOutbox DomainEventOutbox { get; } = Substitute.For<IDomainEventOutbox>();
 
     public TechnologyService Technologies { get; }
     public TagService Tags { get; }
@@ -51,6 +53,8 @@ internal sealed class CatalogFixture
     public List<Technology> StoredTechnologies { get; } = [];
     public List<Tag> StoredTags { get; } = [];
     public List<StorageObject> StoredObjects { get; } = [];
+    /// <summary>Domain events enqueued on <see cref="DomainEventOutbox"/>, in order.</summary>
+    public List<IDomainEvent> Events { get; } = [];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -58,8 +62,15 @@ internal sealed class CatalogFixture
     {
         ComponentRepository.GetAggregateAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(call => Task.FromResult(StoredComponents.SingleOrDefault(c => c.Id == call.ArgAt<Guid>(0))!));
-        ComponentRepository.SlugExistsAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.FromResult(StoredComponents.Any(c => c.Slug == call.ArgAt<string>(0))));
+        ComponentRepository.SlugExistsAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(StoredComponents.Any(c => c.AuthorId == call.ArgAt<Guid>(0) && c.Slug == call.ArgAt<string>(1))));
+        ComponentRepository.DeleteAsync(Arg.Any<Component>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                StoredComponents.Remove(call.ArgAt<Component>(0));
+                return Task.CompletedTask;
+            });
+        DomainEventOutbox.When(o => o.Enqueue(Arg.Any<IDomainEvent>())).Do(call => Events.Add(call.ArgAt<IDomainEvent>(0)));
         ComponentRepository.InsertAsync(Arg.Any<Component>(), Arg.Any<CancellationToken>())
             .Returns(call => Store(StoredComponents, call.ArgAt<Component>(0)));
 
@@ -76,6 +87,18 @@ internal sealed class CatalogFixture
                 List<string> slugs = call.ArgAt<IEnumerable<string>>(0).ToList();
                 return Task.FromResult<IReadOnlyList<Tag>>(StoredTags.Where(t => slugs.Contains(t.Slug)).ToList());
             });
+        TagRepository.GetAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(StoredTags.SingleOrDefault(t => t.Id == call.ArgAt<Guid>(0))!));
+        TagRepository.GetByIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                List<Guid> ids = call.ArgAt<IEnumerable<Guid>>(0).ToList();
+                return Task.FromResult<IReadOnlyList<Tag>>(StoredTags.Where(t => ids.Contains(t.Id)).ToList());
+            });
+        // Same comparison as the database: lower(name), ignoring the tag being renamed.
+        TagRepository.NameExistsAsync(Arg.Any<string>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(StoredTags.Any(t =>
+                string.Equals(t.Name, call.ArgAt<string>(0)?.Trim(), StringComparison.OrdinalIgnoreCase) && t.Id != call.ArgAt<Guid?>(1))));
         TagRepository.InsertAsync(Arg.Any<Tag>(), Arg.Any<CancellationToken>())
             .Returns(call => Store(StoredTags, call.ArgAt<Tag>(0)));
 
@@ -87,7 +110,7 @@ internal sealed class CatalogFixture
         Technologies = new TechnologyService(TechnologyRepository);
         Tags = new TagService(TagRepository);
         StorageObjects = new StorageObjectService(StorageObjectRepository);
-        Components = new ComponentService(ComponentRepository, Tags);
+        Components = new ComponentService(ComponentRepository, Tags, DomainEventOutbox);
         Variants = new ComponentVariantService(Components, Technologies);
         Files = new ComponentFileService(Components, Variants, Technologies);
         Previews = new ComponentPreviewService(Components, Variants, StorageObjects);

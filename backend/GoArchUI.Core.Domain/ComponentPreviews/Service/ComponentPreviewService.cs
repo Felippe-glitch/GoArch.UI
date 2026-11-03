@@ -21,7 +21,7 @@ public class ComponentPreviewService(
 
     public async Task<ComponentPreview> AddMedia(Guid componentId, Guid variantId, AddMediaPreviewCommand command, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = componentVariantService.Validate(component, variantId);
 
         string expectedType = command.Kind switch
@@ -45,7 +45,7 @@ public class ComponentPreviewService(
 
     public async Task<ComponentPreview> AddEmbed(Guid componentId, Guid variantId, AddEmbedPreviewCommand command, IReadOnlyCollection<string> allowedHosts, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = componentVariantService.Validate(component, variantId);
 
         // Format first (400), then the host policy (422). On Unix "/embed" parses as an absolute
@@ -61,7 +61,7 @@ public class ComponentPreviewService(
 
     public async Task Remove(Guid componentId, Guid variantId, Guid previewId, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = componentVariantService.Validate(component, variantId);
 
         ComponentPreview preview = variant.Previews.SingleOrDefault(p => p.Id == previewId)
@@ -74,7 +74,7 @@ public class ComponentPreviewService(
 
     public async Task Reorder(Guid componentId, Guid variantId, ReorderComponentPreviewsCommand command, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = componentVariantService.Validate(component, variantId);
 
         IReadOnlyList<Guid> orderedIds = command.OrderedIds ?? [];

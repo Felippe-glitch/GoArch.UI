@@ -230,9 +230,9 @@ public class ComponentFileServiceTests
     }
 
     [Fact]
-    public async Task Remove_WhilePublished_ThrowsBusinessRule()
+    public async Task Remove_WhilePendingReview_ThrowsBusinessRule()
     {
-        Component component = await _catalog.GivenPublished();
+        Component component = await _catalog.GivenPendingReview();
         ComponentVariant variant = component.Variants.Single();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() => Service.Remove(component.Id, variant.Id, CatalogFixture.EntryPath, Now, Ct));

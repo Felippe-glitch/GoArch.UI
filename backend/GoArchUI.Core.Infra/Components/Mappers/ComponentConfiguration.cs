@@ -106,8 +106,9 @@ public class ComponentConfiguration : IEntityTypeConfiguration<Component>
         builder.Navigation(c => c.Variants).UsePropertyAccessMode(PropertyAccessMode.Field);
         builder.Navigation(c => c.Tags).UsePropertyAccessMode(PropertyAccessMode.Field);
 
-        builder.HasIndex(c => c.Slug).IsUnique();
-        builder.HasIndex(c => c.AuthorId);
+        // Slugs are unique per author (public address /u/{username}/{slug}). Also serves lookups by
+        // author_id (leading column), so no separate index on it.
+        builder.HasIndex(c => new { c.AuthorId, c.Slug }).IsUnique();
 
         // Partial indexes: the public listing (newest first) and the moderation queue (oldest first).
         builder.HasIndex(c => c.PublishedAt)

@@ -14,6 +14,7 @@ public class Component
 {
     public virtual Guid Id { get; protected set; }
     public virtual Guid AuthorId { get; protected set; }
+    /// <summary>Unique per author: the public address is <c>/u/{username}/{slug}</c>.</summary>
     public virtual string Slug { get; protected set; }
     public virtual string Title { get; protected set; }
     public virtual string Description { get; protected set; }
@@ -42,8 +43,11 @@ public class Component
     public virtual IReadOnlyCollection<ComponentVariant> Variants => _variants.AsReadOnly();
     public virtual IReadOnlyCollection<ComponentTag> Tags => _tags.AsReadOnly();
 
-    /// <summary>Only drafts and rejected components accept changes.</summary>
-    public virtual bool IsEditable => Status is ComponentStatusEnum.Draft or ComponentStatusEnum.Rejected;
+    /// <summary>
+    /// Everything but a component waiting for review accepts changes. A published one goes back to
+    /// draft on its first change (see <c>ComponentService.BeginEdit</c>).
+    /// </summary>
+    public virtual bool IsEditable => Status != ComponentStatusEnum.PendingReview;
 
     protected Component() { }
 

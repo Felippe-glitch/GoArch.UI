@@ -27,6 +27,7 @@ using GoArchUI.Core.App.Users.Service.Interface;
 using GoArchUI.Core.App.UserSettings.Service;
 using GoArchUI.Core.App.UserSettings.Service.Interface;
 using GoArchUI.Core.CrossCutting.Security;
+using GoArchUI.Core.Domain.Common.Events;
 using GoArchUI.Core.Domain.ComponentFiles.Interfaces.Service;
 using GoArchUI.Core.Domain.ComponentFiles.Service;
 using GoArchUI.Core.Domain.ComponentPreviews.Interfaces.Service;
@@ -53,6 +54,7 @@ using GoArchUI.Core.Domain.UserSettings.Service;
 using GoArchUI.Core.Infra;
 using GoArchUI.Core.Infra.Common;
 using GoArchUI.Core.Infra.Components.Repository;
+using GoArchUI.Core.Infra.DomainEvents;
 using GoArchUI.Core.Infra.Emails;
 using GoArchUI.Core.Infra.Settings;
 using GoArchUI.Core.Infra.StorageObjects.Repository;
@@ -144,6 +146,8 @@ public static class NativeInjectorBoostraper
         services.AddScoped<ITechnologyRepository, TechnologyRepository>();
         services.AddScoped<ITagRepository, TagRepository>();
         services.AddScoped<IStorageObjectRepository, StorageObjectRepository>();
+        // Same transaction as the use case: the outbox only adds rows to the request's DbContext.
+        services.AddScoped<IDomainEventOutbox, DomainEventOutbox>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddEmail(configuration, environment);
 

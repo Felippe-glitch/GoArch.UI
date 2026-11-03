@@ -262,9 +262,9 @@ public class ComponentPreviewServiceTests
     }
 
     [Fact]
-    public async Task Reorder_WhilePublished_ThrowsBusinessRule()
+    public async Task Reorder_WhilePendingReview_ThrowsBusinessRule()
     {
-        Component component = await _catalog.GivenPublished();
+        Component component = await _catalog.GivenPendingReview();
 
         await Assert.ThrowsAsync<BusinessRuleException>(() =>
             Service.Reorder(component.Id, component.Variants.Single().Id, new ReorderComponentPreviewsCommand(), Now, Ct));

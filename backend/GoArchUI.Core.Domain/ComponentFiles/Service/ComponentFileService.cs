@@ -23,7 +23,7 @@ public class ComponentFileService(
 
     public async Task<ComponentFile> Upsert(Guid componentId, Guid variantId, UpsertComponentFileCommand command, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = componentVariantService.Validate(component, variantId);
         string path = CatalogText.FilePath(command.Path);
 
@@ -64,7 +64,7 @@ public class ComponentFileService(
 
     public async Task Remove(Guid componentId, Guid variantId, string path, DateTime utcNow, CancellationToken cancellationToken)
     {
-        Component component = await componentService.ValidateEditable(componentId, cancellationToken);
+        Component component = await componentService.BeginEdit(componentId, cancellationToken);
         ComponentVariant variant = componentVariantService.Validate(component, variantId);
         string normalized = CatalogText.FilePath(path);
 

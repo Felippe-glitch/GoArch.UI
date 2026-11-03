@@ -10,7 +10,8 @@ public interface IComponentRepository : IGenericRepository<Component>
     /// <summary>The component with its variants, their files and previews, and its tags: everything an edit may touch.</summary>
     Task<Component> GetAggregateAsync(Guid id, CancellationToken cancellationToken = default);
 
-    Task<bool> SlugExistsAsync(string slug, CancellationToken cancellationToken = default);
+    /// <summary>Whether the author already has a component with this slug (slugs are unique per author).</summary>
+    Task<bool> SlugExistsAsync(Guid authorId, string slug, CancellationToken cancellationToken = default);
 
     // Read side: projections straight from the database, never the aggregate. Listings never read
     // file contents.
@@ -25,8 +26,9 @@ public interface IComponentRepository : IGenericRepository<Component>
     Task<PaginatedResult<ComponentSummary>> ListPendingReviewAsync(int page, int pageSize, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The public page of a published component, files included. Null when the slug is unknown, not
-    /// published, or its author is deleted or suspended.
+    /// The public page <c>/u/{username}/{slug}</c> of a published component, files included. The
+    /// username is matched ignoring case. Null when there is no such component, it is not published,
+    /// or its author is deleted or suspended.
     /// </summary>
-    Task<ComponentDetails> GetPublishedBySlugAsync(string slug, CancellationToken cancellationToken = default);
+    Task<ComponentDetails> GetPublishedBySlugAsync(string username, string slug, CancellationToken cancellationToken = default);
 }
